@@ -6,6 +6,9 @@ import { CalendarView } from '@/components/calendar/calendar-view';
 import { FilterPopover, FilterCondition } from '@/components/grid/filter-popover';
 import { SortPopover, SortCondition } from '@/components/grid/sort-popover';
 import { FieldsPopover } from '@/components/grid/fields-popover';
+import { SavedGridViewControls } from '@/components/grid/saved-grid-view-controls';
+import { useSavedGridViews } from '@/components/grid/use-saved-grid-views';
+import type { SavedGridView } from '@/lib/grid-view-config';
 import { BaseSettingsModal, BaseMetadata } from '@/components/modals/base-settings-modal';
 import { ApiTokensModal } from '@/components/modals/api-tokens-modal';
 import { NewTableModal } from '@/components/modals/new-table-modal';
@@ -109,6 +112,7 @@ export default function HomePage() {
   const [showColorPopover, setShowColorPopover] = useState(false);
   const [showRowHeightPopover, setShowRowHeightPopover] = useState(false);
   const [showViewPickerPopover, setShowViewPickerPopover] = useState(false);
+  const [viewSearch, setViewSearch] = useState('');
 
   // Estados de Comentarios Contextuales (Issue #28)
   const [showCommentsDrawer, setShowCommentsDrawer] = useState(false);
@@ -215,6 +219,14 @@ export default function HomePage() {
   // Tablas dinámicas y tabla activa
   const [currentBaseId, setCurrentBaseId] = useState<string>('282');
   const [currentTableId, setCurrentTableId] = useState<string>('865');
+  const applySavedView = useCallback((view: SavedGridView | null) => {
+    setActiveView('grid');
+    setActiveCustomViewName(view?.name ?? 'Todos los Servicios');
+    setFilters(view?.config.filters ?? []);
+    setSorts(view?.config.sorts ?? []);
+    setHiddenFieldIds(view?.config.hiddenFieldIds ?? []);
+  }, []);
+  const savedGrid = useSavedGridViews(currentTableId, applySavedView);
   const [tablesList, setTablesList] = useState<Array<{
     id: string;
     legacyId?: number | null;
@@ -867,21 +879,27 @@ export default function HomePage() {
 
     // 2. Filtros avanzados
     if (filters.length > 0) {
+      const choicesByField = new Map(columns.filter((column) => column.type === 'select').map((column) => [
+        column.id, (column.options?.options ?? []) as Array<{ id: string; value: string }>,
+      ]));
       result = result.filter((row) => {
         return filters.every((flt) => {
           const val = row.data[flt.fieldId];
           const strVal = String(val ?? '').toLowerCase();
           const targetVal = flt.value.toLowerCase();
+          const optionLabel = choicesByField.get(flt.fieldId)
+            ?.find((choice) => choice.id === val)?.value.toLowerCase();
+          const labels = optionLabel === undefined ? [strVal] : [strVal, optionLabel];
 
           switch (flt.operator) {
             case 'equal':
-              return strVal === targetVal;
+              return labels.includes(targetVal);
             case 'not_equal':
-              return strVal !== targetVal;
+              return !labels.includes(targetVal);
             case 'contains':
-              return strVal.includes(targetVal);
+              return labels.some((label) => label.includes(targetVal));
             case 'not_contains':
-              return !strVal.includes(targetVal);
+              return labels.every((label) => !label.includes(targetVal));
             case 'greater':
               return Number(val) > Number(flt.value);
             case 'less':
@@ -921,7 +939,7 @@ export default function HomePage() {
     }
 
     return result;
-  }, [rows, searchQuery, filters, sorts]);
+  }, [rows, searchQuery, filters, sorts, columns]);
 
   const renderIcon = (iconName: string, className: string = 'w-3.5 h-3.5') => {
     switch (iconName) {
@@ -1321,7 +1339,10 @@ export default function HomePage() {
           <div className="relative z-40">
             <button
               type="button"
-              onClick={() => setShowViewPickerPopover(!showViewPickerPopover)}
+              onClick={() => {
+                setViewSearch('');
+                setShowViewPickerPopover(!showViewPickerPopover);
+              }}
               className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 font-semibold text-xs text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors shadow-2xs"
             >
               {activeView === 'grid' && <LayoutGrid className="w-3.5 h-3.5 text-blue-600" />}
@@ -1343,6 +1364,9 @@ export default function HomePage() {
                     <input
                       type="text"
                       placeholder="Buscar vistas"
+                      aria-label="Buscar vistas guardadas"
+                      value={viewSearch}
+                      onChange={(event) => setViewSearch(event.target.value)}
                       className="w-full pl-7 pr-3 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs text-slate-800 dark:text-slate-200 outline-none"
                     />
                   </div>
@@ -1352,17 +1376,38 @@ export default function HomePage() {
                   Vistas Guardadas
                 </div>
 
+                {savedGrid.views.filter((view) => view.name.toLowerCase().includes(viewSearch.trim().toLowerCase())).map((view) => (
+                  <button
+                    key={view.id}
+                    type="button"
+                    className="flex w-full items-center justify-between px-3 py-2 text-left text-ink hover:bg-surface-sunken"
+                    onClick={() => {
+                      savedGrid.select(view);
+                      setShowViewPickerPopover(false);
+                    }}
+                  >
+                    {view.name}
+                    {savedGrid.selected?.id === view.id && <Check className="h-4 w-4 text-accent" />}
+                  </button>
+                ))}
+                {savedGrid.status && <p role="status" className="px-3 py-2 text-red-600">{savedGrid.status}</p>}
+                {activeView === 'grid' && savedGrid.loaded && <SavedGridViewControls
+                  selected={savedGrid.selected}
+                  config={{ filters, sorts, hiddenFieldIds }}
+                  saving={savedGrid.saving}
+                  save={savedGrid.save}
+                  onSaved={() => setShowViewPickerPopover(false)}
+                />}
+
                 {/* Vista 1: Todos los Servicios */}
                 <button
                   type="button"
                   onClick={() => {
-                    setActiveCustomViewName('Todos los Servicios');
-                    setActiveView('grid');
-                    setHiddenFieldIds([]);
+                    savedGrid.select(null);
                     setShowViewPickerPopover(false);
                   }}
                   className={`w-full flex items-center justify-between px-3 py-2 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors text-left ${
-                    activeCustomViewName === 'Todos los Servicios' && activeView === 'grid'
+                    !savedGrid.selected && activeCustomViewName === 'Todos los Servicios' && activeView === 'grid'
                       ? 'font-bold text-blue-600 bg-blue-50/70 dark:bg-blue-950/40'
                       : 'text-slate-700 dark:text-slate-200'
                   }`}
@@ -1371,7 +1416,7 @@ export default function HomePage() {
                     <LayoutGrid className="w-4 h-4 text-slate-500" />
                     <span>Todos los Servicios</span>
                   </div>
-                  {activeCustomViewName === 'Todos los Servicios' && activeView === 'grid' && (
+                  {!savedGrid.selected && activeCustomViewName === 'Todos los Servicios' && activeView === 'grid' && (
                     <Check className="w-4 h-4 text-blue-600" />
                   )}
                 </button>
@@ -1380,6 +1425,7 @@ export default function HomePage() {
                 <button
                   type="button"
                   onClick={() => {
+                    savedGrid.select(null);
                     setActiveCustomViewName('Operaciones & Recursos');
                     setActiveView('grid');
                     // Mantener visibles campos operacionales
@@ -1389,7 +1435,7 @@ export default function HomePage() {
                     setShowViewPickerPopover(false);
                   }}
                   className={`w-full flex items-center justify-between px-3 py-2 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors text-left ${
-                    activeCustomViewName === 'Operaciones & Recursos' && activeView === 'grid'
+                    !savedGrid.selected && activeCustomViewName === 'Operaciones & Recursos' && activeView === 'grid'
                       ? 'font-bold text-blue-600 bg-blue-50/70 dark:bg-blue-950/40'
                       : 'text-slate-700 dark:text-slate-200'
                   }`}
@@ -1398,7 +1444,7 @@ export default function HomePage() {
                     <LayoutGrid className="w-4 h-4 text-slate-500" />
                     <span>Operaciones & Recursos</span>
                   </div>
-                  {activeCustomViewName === 'Operaciones & Recursos' && activeView === 'grid' && (
+                  {!savedGrid.selected && activeCustomViewName === 'Operaciones & Recursos' && activeView === 'grid' && (
                     <Check className="w-4 h-4 text-blue-600" />
                   )}
                 </button>
@@ -1422,6 +1468,7 @@ export default function HomePage() {
                     type="button"
                     onClick={() => {
                       if (v.id === 'grid' || v.id === 'kanban' || v.id === 'calendar' || v.id === 'form') {
+                        if (savedGrid.selected) savedGrid.select(null);
                         setActiveView(v.id as any);
                       } else {
                         alert(`Vista ${v.label} seleccionada`);

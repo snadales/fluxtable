@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db, schema } from '@/db';
 import { eq, and, isNull } from 'drizzle-orm';
-import { resolveTableId } from '@/lib/table-resolver';
+import { authorizeTable } from '@/lib/auth/database-access';
+import { fieldPolicy } from '@/lib/record-policy';
 
 interface RouteContext {
   params: Promise<{ tableId: string }>;
@@ -10,10 +11,9 @@ interface RouteContext {
 export async function GET(req: NextRequest, context: RouteContext) {
   try {
     const { tableId: rawTableId } = await context.params;
-    const tableId = await resolveTableId(rawTableId);
-    if (!tableId) {
-      return NextResponse.json({ error: 'Tabla no encontrada' }, { status: 404 });
-    }
+    const access = await authorizeTable(req, rawTableId);
+    if (!access.authenticated) return access.response;
+    const { tableId } = access;
 
     const tableFields = await db
       .select()
@@ -31,13 +31,14 @@ export async function GET(req: NextRequest, context: RouteContext) {
 export async function POST(req: NextRequest, context: RouteContext) {
   try {
     const { tableId: rawTableId } = await context.params;
-    const tableId = await resolveTableId(rawTableId);
-    if (!tableId) {
-      return NextResponse.json({ error: 'Tabla no encontrada' }, { status: 404 });
-    }
+    const access = await authorizeTable(req, rawTableId);
+    if (!access.authenticated) return access.response;
+    const { tableId } = access;
 
     const body = await req.json();
-    const { name, type = 'text', options = {}, width = 180, isPrimary = false } = body;
+    const { name, type = 'text', options = {}, width = 180, isPrimary = false, protegido } = body;
+    const policy = fieldPolicy(protegido, access.actor);
+    if (policy instanceof NextResponse) return policy;
 
     if (!name || typeof name !== 'string') {
       return NextResponse.json({ error: 'El nombre del campo es requerido' }, { status: 400 });
@@ -61,6 +62,7 @@ export async function POST(req: NextRequest, context: RouteContext) {
         width,
         order: maxOrder + 1,
         isPrimary,
+        protegido: policy,
       })
       .returning();
 

@@ -25,7 +25,8 @@
       "dist/nodes/FluxTable/FluxTableTrigger.node.js"
     ],
     "credentials": [
-      "dist/credentials/FluxTableApi.credentials.js"
+      "dist/credentials/FluxTableApi.credentials.js",
+      "dist/credentials/FluxTableWebhook.credentials.js"
     ]
   },
   "devDependencies": {

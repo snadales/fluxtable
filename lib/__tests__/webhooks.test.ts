@@ -14,7 +14,7 @@ describe('Webhook Dispatcher', () => {
     expect(payload.event_type).toBe('rows.created');
     expect(payload.table_id).toBe('865');
     expect(payload.items).toHaveLength(1);
-    expect(payload.items[0].id).toBe('1');
+    expect(payload.items[0]).toMatchObject({ id: '1' });
   });
 
   it('safely handles empty items array without crashing', async () => {

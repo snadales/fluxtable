@@ -115,6 +115,7 @@ export const fields = pgTable('fields', {
     ] 
   }).notNull(),
   options: jsonb('options').$type<Record<string, any>>().default({}).notNull(),
+  protegido: jsonb('protegido').$type<{ actor: 'user'; valores: string[] }>(),
   order: integer('order').default(0).notNull(),
   width: integer('width').default(200).notNull(),
   isPrimary: boolean('is_primary').default(false).notNull(),
@@ -249,6 +250,8 @@ export const webhooks = pgTable('webhooks', {
   events: jsonb('events').$type<string[]>().default(['rows.created', 'rows.updated', 'rows.deleted']).notNull(),
   requestType: text('request_type').default('POST').notNull(),
   headers: jsonb('headers').$type<Record<string, string>>().default({}).notNull(),
+  secretEnv: text('secret_env'),
+  watchFields: jsonb('watch_fields').$type<string[]>().notNull().default([]),
   isActive: boolean('is_active').default(true).notNull(),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
