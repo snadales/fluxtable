@@ -359,6 +359,10 @@ export default function HomePage() {
   const loadWorkspaces = useCallback(async () => {
     try {
       const res = await fetch('/api/database/workspaces');
+      if (res.status === 401) {
+        window.location.href = '/login';
+        return;
+      }
       if (res.ok) {
         const data = await res.json();
         setWorkspaces(data);
