@@ -29,6 +29,7 @@ import { AssetCatalogView } from '@/components/assets/asset-catalog-view';
 import { DocumentTabBar, DocumentTab } from '@/components/navigation/document-tab-bar';
 import { CommentsDrawer } from '@/components/comments/comments-drawer';
 import { AuditLogDrawer } from '@/components/audit/audit-log-drawer';
+import { DrawerImageGallery, extractImageUrls, isWebUrl } from '@/components/ui/image-preview';
 import { KpiRecipeModal } from '@/components/modals/kpi-recipe-modal';
 import { NewModuleModal } from '@/components/modals/new-module-modal';
 import { NewFolderModal } from '@/components/modals/new-folder-modal';
@@ -2206,8 +2207,8 @@ export default function HomePage() {
           <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
             <div>
               <span className="text-[10px] font-mono text-slate-400 uppercase">Detalle del Registro</span>
-              <h3 className="font-bold text-sm text-slate-900 dark:text-white">
-                {selectedRecord.data['Código Contenedor']}
+              <h3 className="font-bold text-sm text-slate-900 dark:text-white line-clamp-2">
+                {String(selectedRecord.data[columns[0]?.id] || selectedRecord.data['nombre'] || selectedRecord.data['Código Contenedor'] || selectedRecord.id)}
               </h3>
             </div>
             <div className="flex items-center gap-1">
@@ -2245,42 +2246,55 @@ export default function HomePage() {
           </div>
 
           <div className="py-4 space-y-4 flex-1">
-            <div className="space-y-3 text-xs">
-              <div className="flex justify-between py-1.5 border-b border-slate-100 dark:border-slate-800">
-                <span className="text-slate-400">Estado:</span>
-                <div>
-                  {(() => {
-                    const opt = columns[1].options?.options?.find(
-                      (o: any) => o.id === selectedRecord.data['Estado Embarque']
-                    );
-                    return opt ? <Badge label={opt.value} colorId={opt.color} /> : null;
-                  })()}
-                </div>
-              </div>
+            {(() => {
+              const allImgs: string[] = [];
+              for (const c of columns) {
+                for (const u of extractImageUrls(selectedRecord.data[c.id], c.name)) {
+                  if (!allImgs.includes(u)) allImgs.push(u);
+                }
+              }
+              const rowTitle = String(selectedRecord.data[columns[0]?.id] || selectedRecord.data['nombre'] || 'Producto');
+              return <DrawerImageGallery urls={allImgs} title={rowTitle} />;
+            })()}
 
-              <div className="flex justify-between py-1.5 border-b border-slate-100 dark:border-slate-800">
-                <span className="text-slate-400">Inversión FOB:</span>
-                <span className="font-mono font-semibold">
-                  {formatCurrency(selectedRecord.data['Inversión FOB'], { currencySymbol: 'US$', precision: 2 }).formattedText}
-                </span>
-              </div>
+            <div className="space-y-2.5 text-xs">
+              {columns.map((c: any) => {
+                const val = selectedRecord.data[c.id];
+                if (val === null || val === undefined || val === '') return null;
+                if (extractImageUrls(val, c.name).length > 0) return null;
+                if (c.name === 'content_hash' || c.name === 'variantes_json') return null;
 
-              <div className="flex justify-between py-1.5 border-b border-slate-100 dark:border-slate-800">
-                <span className="text-slate-400">Costo Puesto:</span>
-                <span className="font-mono font-semibold text-emerald-600">
-                  {formatCurrency(selectedRecord.data['Costo Final Puesto'], { currencySymbol: '$', precision: 0 }).formattedText}
-                </span>
-              </div>
+                let rendered: React.ReactNode = <span className="text-slate-700 dark:text-slate-200 break-words whitespace-pre-wrap">{String(val)}</span>;
+                if (c.type === 'currency') {
+                  const { formattedText } = formatCurrency(val, c.options);
+                  rendered = <span className="font-mono font-semibold text-emerald-600 dark:text-emerald-400">{formattedText}</span>;
+                } else if (c.type === 'select') {
+                  const opt = c.options?.options?.find((o: any) => o.id === val || o.value === val);
+                  rendered = opt ? <Badge label={opt.value} colorId={opt.color} /> : <span>{String(val)}</span>;
+                } else if (c.type === 'boolean') {
+                  rendered = <span className="font-mono">{val ? 'Sí' : 'No'}</span>;
+                } else if (c.type === 'progress') {
+                  rendered = <ProgressBar value={Number(val)} />;
+                } else if (c.type === 'rating') {
+                  rendered = <Rating value={Number(val)} readOnly />;
+                } else if (isWebUrl(val)) {
+                  rendered = (
+                    <a href={String(val).trim()} target="_blank" rel="noopener noreferrer" className="text-accent hover:underline break-all">
+                      Abrir enlace
+                    </a>
+                  );
+                }
 
-              <div className="py-1.5 border-b border-slate-100 dark:border-slate-800 space-y-1">
-                <span className="text-slate-400">Avance Logístico:</span>
-                <ProgressBar value={Number(selectedRecord.data['Avance Logístico'])} />
-              </div>
-
-              <div className="flex justify-between py-1.5 border-b border-slate-100 dark:border-slate-800">
-                <span className="text-slate-400">Calificación Naviera:</span>
-                <Rating value={Number(selectedRecord.data['Calificación Naviera'])} readOnly />
-              </div>
+                const isLong = String(val).length > 70 || c.name === 'descripcion' || c.name === 'variantes_resumen';
+                return (
+                  <div key={c.id} className={"py-1.5 border-b border-slate-100 dark:border-slate-800 " + (isLong ? "space-y-1" : "flex justify-between gap-3 items-start")}>
+                    <span className="text-slate-400 shrink-0">{c.name}:</span>
+                    <div className={isLong ? 'text-slate-700 dark:text-slate-200 leading-relaxed' : 'text-right min-w-0'}>
+                      {rendered}
+                    </div>
+                  </div>
+                );
+              })}
             </div>
 
             {/* Canvas de Notas Markdown tipo Notion */}
