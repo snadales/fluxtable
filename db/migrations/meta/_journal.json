@@ -8,6 +8,48 @@
       "when": 1794879531213,
       "tag": "0000_third_paper_doll",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1794921377000,
+      "tag": "0001_webhooks_and_snapshots",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1794931398000,
+      "tag": "0002_bi_analytics_engine",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1795215681000,
+      "tag": "0003_dashboard_shares",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797512400000,
+      "tag": "0004_human_approval",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797512401000,
+      "tag": "0005_webhook_delivery_queue",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797512402000,
+      "tag": "0006_unique_fields",
+      "breakpoints": true
     }
   ]
 }
