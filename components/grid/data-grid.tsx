@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Rating } from '@/components/ui/rating';
+import { CellImageThumbs, extractImageUrls, isWebUrl } from '@/components/ui/image-preview';
 import { ProgressBar } from '@/components/ui/progress-bar';
 import { formatCurrency, formatDate } from '@/lib/formatters';
 import { 
@@ -391,8 +392,27 @@ export const DataGrid: React.FC<DataGridProps> = ({
             className="w-4 h-4 rounded text-accent focus:ring-accent"
           />
         );
-      default:
+      default: {
+        const imgUrls = extractImageUrls(rawValue, col.name);
+        if (imgUrls.length > 0) {
+          const rowTitle = String(row.data[columns[0]?.id] || col.name);
+          return <CellImageThumbs urls={imgUrls} title={rowTitle} />;
+        }
+        if (isWebUrl(rawValue)) {
+          return (
+            <a
+              href={String(rawValue).trim()}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={(e) => e.stopPropagation()}
+              className="text-accent hover:underline truncate block"
+            >
+              {String(rawValue)}
+            </a>
+          );
+        }
         return <span className="text-ink truncate">{String(rawValue)}</span>;
+      }
     }
   };
 

@@ -2,6 +2,17 @@
 
 ---
 
+## [2026-12-16] Previsualización de Fotos, Drawer Dinámico y Redirect 401 (#59)
+
+- **Intención:** Permitir previsualización directa de imágenes de catálogo en grilla/ficha y evitar que la pantalla de Workspaces quede bloqueada cuando expira la sesión.
+- **Cambios realizados:**
+  - Nuevo componente `components/ui/image-preview.tsx` (`extractImageUrls`, `CellImageThumbs`, `DrawerImageGallery`, `ImageLightbox` con `loading="lazy"` y `referrerPolicy="no-referrer"`).
+  - Grilla (`components/grid/data-grid.tsx`): miniaturas `32x32` clicables + badge `+N` y enlaces web clicables.
+  - Panel de detalle (`app/page.tsx`): renderizado dinámico de columnas + galería visual de fotos + redirect automático a `/login` ante `HTTP 401` en `/api/database/workspaces`.
+  - Red Docker: `fluxtable-app` conectado a `red-monitoreo-y-telemetria` en `docker-compose.override.yml` para integración interna con `n8n_core` (`WF-110`).
+
+---
+
 ## 🗓️ [2026-11-20] - Fase 26: Compartir dashboards con roles por usuario (Issue #54)
 
 ### 🎯 Intención
