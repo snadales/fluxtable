@@ -16,6 +16,8 @@ export interface AuthContext {
     name?: string;
     isApiToken: boolean;
     workspaceId?: string;
+    permissions?: Record<string, unknown>;
+    agentClient?: string;
   };
   error?: string;
 }
@@ -33,9 +35,10 @@ export async function authenticateRequest(req: NextRequest): Promise<AuthContext
   }
 
   // 1. Revisar Cookie de Sesión parametrizable (SEG-21 / D9)
+  const authHeader = req.headers.get('authorization');
   const cookieName = getSessionConfig().cookieName;
   const sessionCookie = req.cookies.get(cookieName)?.value || req.cookies.get('fluxtable_session')?.value;
-  if (sessionCookie) {
+  if (sessionCookie && !authHeader) {
     try {
       const activeSession = await db.query.sessions.findFirst({
         where: eq(sessions.sessionToken, sessionCookie),
@@ -67,7 +70,6 @@ export async function authenticateRequest(req: NextRequest): Promise<AuthContext
   }
 
   // 2. Revisar Authorization Header (Token <key> o Bearer <key>)
-  const authHeader = req.headers.get('authorization');
   if (authHeader) {
     const parts = authHeader.split(' ');
     if (parts.length === 2 && (parts[0].toLowerCase() === 'token' || parts[0].toLowerCase() === 'bearer')) {
@@ -79,7 +81,7 @@ export async function authenticateRequest(req: NextRequest): Promise<AuthContext
           where: eq(apiTokens.tokenHash, tokenHash),
         });
 
-        if (foundToken) {
+        if (foundToken && (!foundToken.expiresAt || new Date(foundToken.expiresAt) > new Date())) {
           // Actualizar lastUsedAt de forma no bloqueante
           db.update(apiTokens)
             .set({ lastUsedAt: new Date() })
@@ -94,6 +96,9 @@ export async function authenticateRequest(req: NextRequest): Promise<AuthContext
               role: 'api_token',
               isApiToken: true,
               workspaceId: foundToken.workspaceId,
+              name: foundToken.name,
+              permissions: foundToken.permissions,
+              agentClient: foundToken.agentClient,
             },
           };
         }
@@ -127,11 +132,15 @@ export async function requireAuth(req: NextRequest): Promise<
 > {
   const auth = await authenticateRequest(req);
   if (!auth.authenticated || !auth.user) {
+    const pathname = req.nextUrl?.pathname ?? new URL(req.url).pathname;
+    const rowWrite = pathname.startsWith('/api/database/rows/') && ['POST', 'PATCH'].includes(req.method);
+    const suppliedSession = req.cookies.has(getSessionConfig().cookieName) || req.cookies.has('fluxtable_session');
+    const forbidden = Boolean(auth.error?.startsWith('FORBIDDEN')) || (rowWrite && suppliedSession);
     return {
       authenticated: false,
       response: NextResponse.json(
-        { error: 'UNAUTHORIZED', message: auth.error || 'Acceso no autorizado' },
-        { status: 401 }
+        { error: forbidden ? 'FORBIDDEN' : 'UNAUTHORIZED', message: auth.error || 'Acceso no autorizado' },
+        { status: forbidden ? 403 : 401 },
       ),
     };
   }

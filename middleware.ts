@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { authenticateRequest, isPublicApiPath } from '@/lib/auth/auth-guard';
+import { getSessionConfig } from '@/lib/auth/session-config';
 import { isApiPathAllowedForShared, SHARED_GLOBAL_ROLE } from '@/lib/auth/dashboard-permissions';
 
 interface RateLimitRecord {
@@ -100,7 +101,9 @@ export async function middleware(req: NextRequest) {
   if (!isAuthEndpoint && !isPublicApiPath(pathname)) {
     const auth = await authenticateRequest(req);
     if (!auth.authenticated) {
-      const forbidden = Boolean(auth.error?.startsWith('FORBIDDEN'));
+      const suppliedSession = req.cookies.has(getSessionConfig().cookieName) || req.cookies.has('fluxtable_session');
+      const rowWrite = pathname.startsWith('/api/database/rows/') && ['POST', 'PATCH'].includes(req.method);
+      const forbidden = Boolean(auth.error?.startsWith('FORBIDDEN')) || (rowWrite && suppliedSession);
       return NextResponse.json(
         {
           error: forbidden ? 'FORBIDDEN' : 'UNAUTHORIZED',
@@ -108,6 +111,10 @@ export async function middleware(req: NextRequest) {
         },
         { status: forbidden ? 403 : 401 }
       );
+    } else if (pathname.startsWith('/api/database/') && auth.user?.isApiToken &&
+      !/^\/api\/database\/(rows|fields|views)\//.test(pathname) &&
+      (auth.user.permissions?.tables !== 'all' || auth.user.permissions?.mode !== 'read_write')) {
+      return NextResponse.json({ error: 'TABLE_FORBIDDEN' }, { status: 403 });
     } else if (auth.user?.role === 'pending' && pathname !== '/api/v1/auth/me') {
       return NextResponse.json(
         { error: 'PENDING_APPROVAL', message: 'Tu cuenta espera que un administrador te asigne acceso' },

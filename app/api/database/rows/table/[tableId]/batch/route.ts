@@ -1,8 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db, schema } from '@/db';
 import { eq, and, isNull, inArray, sql } from 'drizzle-orm';
-import { resolveTableId } from '@/lib/table-resolver';
-import { triggerTableWebhooks } from '@/lib/webhook-dispatcher';
+import { authorizeTable } from '@/lib/auth/database-access';
+import { applyRecordPolicy } from '@/lib/record-policy';
+import { buildActorLineage } from '@/lib/audit/audit-helper';
+import { presentRow, recordEvents } from '@/lib/record-events';
+import { uniqueFieldConflict } from '@/lib/unique-field-conflict';
 
 interface RouteContext {
   params: Promise<{ tableId: string }>;
@@ -12,13 +15,9 @@ interface RouteContext {
 export async function POST(req: NextRequest, context: RouteContext) {
   try {
     const { tableId: rawTableId } = await context.params;
-    const tableId = await resolveTableId(rawTableId);
-    if (!tableId) {
-      return NextResponse.json(
-        { error: 'TABLE_NOT_FOUND', message: `No se encontró la tabla '${rawTableId}'` },
-        { status: 404 }
-      );
-    }
+    const access = await authorizeTable(req, rawTableId);
+    if (!access.authenticated) return access.response;
+    const { tableId, actor } = access;
 
     const searchParams = req.nextUrl.searchParams;
     const userFieldNames = searchParams.get('user_field_names') === 'true';
@@ -35,7 +34,7 @@ export async function POST(req: NextRequest, context: RouteContext) {
       .from(schema.fields)
       .where(and(eq(schema.fields.tableId, tableId as any), isNull(schema.fields.deletedAt)));
 
-    const nameToIdMap: Record<string, string> = {};
+    const nameToIdMap: Record<string, string> = Object.create(null);
     for (const f of tableFields) {
       nameToIdMap[f.name] = f.id;
     }
@@ -51,7 +50,7 @@ export async function POST(req: NextRequest, context: RouteContext) {
       const rowData: Record<string, any> = {};
       for (const [key, val] of Object.entries(item)) {
         if (key === 'id' || key === 'order') continue;
-        const targetId = userFieldNames ? (nameToIdMap[key] || key) : key;
+        const targetId = (Object.hasOwn(nameToIdMap, key) ? nameToIdMap[key] : key);
         rowData[targetId] = val;
       }
       return {
@@ -59,30 +58,26 @@ export async function POST(req: NextRequest, context: RouteContext) {
         order: baseOrder + idx + 1,
         version: 1,
         data: rowData,
+        actorLineage: buildActorLineage({}, 'create', actor),
+        createdBy: `${actor.agentClient}:${actor.actorName}`,
+        updatedBy: `${actor.agentClient}:${actor.actorName}`,
       };
     });
 
-    // Inserción en lote en PostgreSQL
-    const insertedRecords = await db.insert(schema.records).values(recordsToInsert).returning();
+    for (const row of recordsToInsert) {
+      const denied = applyRecordPolicy(tableFields, actor, row.data);
+      if (denied) return denied;
+    }
 
-    // Mapeo de respuesta estilo Baserow API
-    const results = insertedRecords.map((created) => {
-      const rowResult: Record<string, any> = {
-        id: created.id,
-        order: `${created.order}.00000000000000000000`,
-      };
-      for (const [k, v] of Object.entries(created.data)) {
-        const fieldName = userFieldNames ? (tableFields.find((f) => f.id === k)?.name || k) : k;
-        rowResult[fieldName] = v;
-      }
-      return rowResult;
+    const inserted = await db.transaction(async (tx) => {
+      const rows = await tx.insert(schema.records).values(recordsToInsert).returning();
+      await recordEvents(tx, access, 'rows.created', rows.map((after) => ({ after })), tableFields, userFieldNames);
+      return rows;
     });
-
-    // Disparar Webhooks salientes para filas creadas en lote
-    triggerTableWebhooks(tableId, 'rows.created', results);
-
-    return NextResponse.json({ items: results }, { status: 201 });
+    return NextResponse.json({ items: inserted.map((row) => presentRow(row, tableFields, userFieldNames)) }, { status: 201 });
   } catch (err: any) {
+    const fieldId = uniqueFieldConflict(err);
+    if (fieldId) return NextResponse.json({ error: 'UNIQUE_FIELD_CONFLICT', fieldId }, { status: 409 });
     console.error('Error en batch insert:', err);
     return NextResponse.json({ error: 'ERROR_BATCH_CREATION', message: err.message }, { status: 500 });
   }
@@ -92,13 +87,9 @@ export async function POST(req: NextRequest, context: RouteContext) {
 export async function PATCH(req: NextRequest, context: RouteContext) {
   try {
     const { tableId: rawTableId } = await context.params;
-    const tableId = await resolveTableId(rawTableId);
-    if (!tableId) {
-      return NextResponse.json(
-        { error: 'TABLE_NOT_FOUND', message: `No se encontró la tabla '${rawTableId}'` },
-        { status: 404 }
-      );
-    }
+    const access = await authorizeTable(req, rawTableId);
+    if (!access.authenticated) return access.response;
+    const { tableId, actor } = access;
 
     const searchParams = req.nextUrl.searchParams;
     const userFieldNames = searchParams.get('user_field_names') === 'true';
@@ -115,57 +106,55 @@ export async function PATCH(req: NextRequest, context: RouteContext) {
       .from(schema.fields)
       .where(and(eq(schema.fields.tableId, tableId as any), isNull(schema.fields.deletedAt)));
 
-    const nameToIdMap: Record<string, string> = {};
+    const nameToIdMap: Record<string, string> = Object.create(null);
     for (const f of tableFields) {
       nameToIdMap[f.name] = f.id;
     }
 
-    const updatedResults: any[] = [];
+    const ids = items.map((item) => item.id).filter(Boolean).map(String);
+    const updatedRows = await db.transaction(async (tx) => {
+      const rows = await tx.select().from(schema.records).where(and(
+        eq(schema.records.tableId, tableId), isNull(schema.records.deletedAt), inArray(schema.records.id, ids),
+      )).orderBy(schema.records.id).for('update');
+      const byId = new Map(rows.map((row) => [row.id, row]));
+      const updates = [];
 
-    // Actualizar cada registro dentro de una transacción o iteración
-    for (const item of items) {
-      const rowId = item.id;
-      if (!rowId) continue;
-
-      const currentRecord = await db.query.records.findFirst({
-        where: and(eq(schema.records.id, String(rowId)), isNull(schema.records.deletedAt)),
-      });
-
-      if (!currentRecord) continue;
-
-      const mergedData = { ...(currentRecord.data as Record<string, any>) };
-      for (const [key, val] of Object.entries(item)) {
-        if (key === 'id' || key === 'order') continue;
-        const targetId = userFieldNames ? (nameToIdMap[key] || key) : key;
-        mergedData[targetId] = val;
+      for (const item of items) {
+        const current = byId.get(String(item.id));
+        if (!current) continue;
+        const expectedVersion = item.version ?? item.expected_version;
+        if (expectedVersion !== undefined && Number(expectedVersion) !== current.version) {
+          return NextResponse.json({ error: 'CONFLICT_OPTIMISTIC_LOCK', currentVersion: current.version }, { status: 409 });
+        }
+        const changes: Record<string, unknown> = {};
+        for (const [key, value] of Object.entries(item)) {
+          if (['id', 'order', 'version', 'expected_version'].includes(key)) continue;
+          changes[(Object.hasOwn(nameToIdMap, key) ? nameToIdMap[key] : key)] = value;
+        }
+        const denied = applyRecordPolicy(tableFields, actor, changes, current.data);
+        if (denied) return denied;
+        const data = { ...current.data, ...changes };
+        updates.push({ current, data });
+        byId.set(current.id, { ...current, data, version: current.version + 1 });
       }
 
-      const [updated] = await db
-        .update(schema.records)
-        .set({
-          data: mergedData,
-          version: (currentRecord.version || 1) + 1,
-          updatedAt: new Date(),
-        })
-        .where(eq(schema.records.id, currentRecord.id))
-        .returning();
-
-      const rowResult: Record<string, any> = {
-        id: updated.id,
-        order: `${updated.order}.00000000000000000000`,
-      };
-      for (const [k, v] of Object.entries(updated.data)) {
-        const fieldName = userFieldNames ? (tableFields.find((f) => f.id === k)?.name || k) : k;
-        rowResult[fieldName] = v;
+      const results = [];
+      for (const { current, data } of updates) {
+        const actorLineage = buildActorLineage(current.actorLineage, 'update', actor);
+        const [updated] = await tx.update(schema.records).set({
+          data, version: current.version + 1, updatedAt: new Date(), actorLineage,
+          updatedBy: `${actor.agentClient}:${actor.actorName}`,
+        }).where(eq(schema.records.id, current.id)).returning();
+        results.push({ before: current, after: updated });
       }
-      updatedResults.push(rowResult);
-    }
-
-    // Disparar Webhooks salientes para filas actualizadas en lote
-    triggerTableWebhooks(tableId, 'rows.updated', updatedResults);
-
-    return NextResponse.json({ items: updatedResults });
+      await recordEvents(tx, access, 'rows.updated', results, tableFields, userFieldNames);
+      return results.map(({ after }) => presentRow(after, tableFields, userFieldNames));
+    });
+    if (updatedRows instanceof NextResponse) return updatedRows;
+    return NextResponse.json({ items: updatedRows });
   } catch (err: any) {
+    const fieldId = uniqueFieldConflict(err);
+    if (fieldId) return NextResponse.json({ error: 'UNIQUE_FIELD_CONFLICT', fieldId }, { status: 409 });
     console.error('Error en batch update:', err);
     return NextResponse.json({ error: 'ERROR_BATCH_UPDATE', message: err.message }, { status: 500 });
   }
@@ -175,13 +164,9 @@ export async function PATCH(req: NextRequest, context: RouteContext) {
 export async function DELETE(req: NextRequest, context: RouteContext) {
   try {
     const { tableId: rawTableId } = await context.params;
-    const tableId = await resolveTableId(rawTableId);
-    if (!tableId) {
-      return NextResponse.json(
-        { error: 'TABLE_NOT_FOUND', message: `No se encontró la tabla '${rawTableId}'` },
-        { status: 404 }
-      );
-    }
+    const access = await authorizeTable(req, rawTableId);
+    if (!access.authenticated) return access.response;
+    const { tableId } = access;
 
     const body = await req.json();
     const items: (string | number)[] = body.items || (Array.isArray(body) ? body : []);
@@ -192,17 +177,22 @@ export async function DELETE(req: NextRequest, context: RouteContext) {
 
     const stringIds = items.map(String);
 
-    // Soft delete masivo
-    await db
-      .update(schema.records)
-      .set({ deletedAt: new Date() })
-      .where(and(eq(schema.records.tableId, tableId as any), inArray(schema.records.id, stringIds)));
-
-    // Disparar Webhooks salientes para filas eliminadas en lote
-    triggerTableWebhooks(tableId, 'rows.deleted', stringIds.map(id => ({ id })));
-
-    return NextResponse.json({ success: true, deletedCount: stringIds.length });
+    const deleted = await db.transaction(async (tx) => {
+      const rows = await tx.update(schema.records).set({ deletedAt: new Date() })
+        .where(and(eq(schema.records.tableId, tableId), isNull(schema.records.deletedAt), inArray(schema.records.id, stringIds)))
+        .returning();
+      if (rows.length) {
+        const fields = await tx.select().from(schema.fields)
+          .where(and(eq(schema.fields.tableId, tableId), isNull(schema.fields.deletedAt)));
+        await recordEvents(tx, access, 'rows.deleted', rows.map((before) => ({ before })), fields,
+          req.nextUrl.searchParams.get('user_field_names') === 'true');
+      }
+      return rows;
+    });
+    return NextResponse.json({ success: true, deletedCount: deleted.length });
   } catch (err: any) {
+    const fieldId = uniqueFieldConflict(err);
+    if (fieldId) return NextResponse.json({ error: 'UNIQUE_FIELD_CONFLICT', fieldId }, { status: 409 });
     console.error('Error en batch delete:', err);
     return NextResponse.json({ error: 'ERROR_BATCH_DELETE', message: err.message }, { status: 500 });
   }

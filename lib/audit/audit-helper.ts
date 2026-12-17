@@ -1,8 +1,7 @@
 import { NextRequest } from 'next/server';
-import crypto from 'crypto';
 import { db } from '@/db';
-import { apiTokens, auditLogs } from '@/db/schema';
-import { eq } from 'drizzle-orm';
+import { auditLogs } from '@/db/schema';
+import { authenticateRequest, type AuthContext } from '@/lib/auth/auth-guard';
 
 export interface ResolvedActor {
   actorType: 'user' | 'api_token' | 'system';
@@ -12,79 +11,20 @@ export interface ResolvedActor {
   agentClient: 'n8n' | 'antigravity' | 'claude' | 'external_script' | 'human' | 'system';
 }
 
-export async function resolveActor(req: NextRequest): Promise<ResolvedActor> {
-  try {
-    const authHeader = req.headers.get('authorization') || '';
-    const agentHeader = req.headers.get('x-agent-client')?.toLowerCase();
-    const agentNameHeader = req.headers.get('x-agent-name') || '';
-
-    // 1. Validar si viene Authorization Bearer / Token
-    let rawToken = '';
-    if (authHeader.startsWith('Token ')) {
-      rawToken = authHeader.substring(6).trim();
-    } else if (authHeader.startsWith('Bearer ')) {
-      rawToken = authHeader.substring(7).trim();
-    }
-
-    if (rawToken && rawToken.startsWith('brl_')) {
-      const hash = crypto.createHash('sha256').update(rawToken).digest('hex');
-      const tokenRecord = await db.query.apiTokens.findFirst({
-        where: eq(apiTokens.tokenHash, hash),
-      });
-
-      if (tokenRecord) {
-        // Actualizar lastUsedAt en background
-        db.update(apiTokens)
-          .set({ lastUsedAt: new Date() })
-          .where(eq(apiTokens.id, tokenRecord.id))
-          .catch(() => {});
-
-        return {
-          actorType: 'api_token',
-          actorId: tokenRecord.id,
-          actorName: tokenRecord.name,
-          agentClient: (tokenRecord.agentClient as any) || 'external_script',
-        };
-      }
-    }
-
-    // 2. Si viene cabecera explícita de agente
-    if (agentHeader && ['n8n', 'antigravity', 'claude'].includes(agentHeader)) {
-      return {
-        actorType: 'api_token',
-        actorId: `agent_${agentHeader}`,
-        actorName: agentNameHeader || (agentHeader === 'n8n' ? 'n8n Workflow' : agentHeader === 'antigravity' ? 'Antigravity Agent' : 'Claude Code'),
-        agentClient: agentHeader as any,
-      };
-    }
-
-    // 3. Usuario en sesión (Cookie fluxtable_session)
-    const sessionCookie = req.cookies.get('fluxtable_session')?.value;
-    if (sessionCookie) {
-      return {
-        actorType: 'user',
-        actorId: 'usr_snadales',
-        actorName: 'Sebastián Nadales',
-        actorEmail: 'snadales@gmail.com',
-        agentClient: 'human',
-      };
-    }
-
-    // 4. Default / Sistema
-    return {
-      actorType: 'system',
-      actorId: 'system_core',
-      actorName: 'FluxTable Engine',
-      agentClient: 'system',
-    };
-  } catch (err) {
-    return {
-      actorType: 'system',
-      actorId: 'system_core',
-      actorName: 'FluxTable Engine',
-      agentClient: 'system',
-    };
+export function actorFromIdentity(user: NonNullable<AuthContext['user']>): ResolvedActor {
+  if (!user.isApiToken) {
+    return { actorType: 'user', actorId: user.id, actorName: user.name ?? user.email,
+      actorEmail: user.email, agentClient: 'human' };
   }
+  const client = user.agentClient;
+  return { actorType: 'api_token', actorId: user.id, actorName: user.name ?? user.id,
+    agentClient: client === 'n8n' || client === 'antigravity' || client === 'claude' ? client : 'external_script' };
+}
+
+export async function resolveActor(req: NextRequest): Promise<ResolvedActor> {
+  const { authenticated, user } = await authenticateRequest(req);
+  if (authenticated && user) return actorFromIdentity(user);
+  return { actorType: 'system', actorId: 'system_core', actorName: 'FluxTable Engine', agentClient: 'system' };
 }
 
 export async function logAuditAction(params: {
@@ -104,7 +44,7 @@ export async function logAuditAction(params: {
       recordId: params.recordId as any,
       action: params.action,
       actorType: params.actor.actorType,
-      actorId: `${params.actor.agentClient}:${params.actor.actorName}`,
+      actorId: params.actor.actorId,
       actorEmail: params.actor.actorEmail,
       ipAddress: params.ipAddress || '127.0.0.1',
       userAgent: params.userAgent,
