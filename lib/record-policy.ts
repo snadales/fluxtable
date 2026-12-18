@@ -11,6 +11,10 @@ function selectLabel(field: Field, value: unknown) {
   return Array.isArray(options) ? options.find((option) => option?.id === value)?.value ?? value : value;
 }
 
+type Protection = NonNullable<Field['protegido']>;
+/** Valor neutro al que vuelve un campo protegido cuando un humano ya no puede dar por vigente su decisión. */
+const resetValue = (protection: Protection) => protection.reinicio ?? 'Pendiente';
+
 export function applyRecordPolicy(
   fields: Field[], actor: ResolvedActor, changes: RowData, previous: RowData = {},
 ) {
@@ -26,13 +30,12 @@ export function applyRecordPolicy(
       }, { status: 403 });
     }
 
-    const approved = field.name === 'decision' && field.protegido.valores.includes('Aprobar')
-      && selectLabel(field, previous[field.id]) === 'Aprobar';
-    if (approved && fields.some((candidate) =>
+    const decided = field.protegido.valores.includes(String(selectLabel(field, previous[field.id])));
+    if (decided && !Object.hasOwn(changes, field.id) && fields.some((candidate) =>
       ['texto_final', 'borrador'].includes(candidate.name) &&
       Object.hasOwn(changes, candidate.id) && !isDeepStrictEqual(changes[candidate.id], previous[candidate.id])
     )) {
-      changes[field.id] = 'Pendiente';
+      changes[field.id] = resetValue(field.protegido);
     }
   }
   return null;
@@ -53,7 +56,12 @@ export function fieldPolicy(value: unknown, actor: ResolvedActor) {
   if (typeof value === 'object' && 'actor' in value && value.actor === 'user' &&
       'valores' in value && Array.isArray(value.valores) && value.valores.length > 0 &&
       value.valores.every((label) => typeof label === 'string' && label.length > 0)) {
-    return { actor: 'user' as const, valores: value.valores as string[] };
+    const reinicio = 'reinicio' in value ? value.reinicio : undefined;
+    if (reinicio !== undefined && (typeof reinicio !== 'string' || !reinicio || value.valores.includes(reinicio))) {
+      return NextResponse.json({ error: 'INVALID_FIELD_POLICY' }, { status: 400 });
+    }
+    return { actor: 'user' as const, valores: value.valores as string[],
+      ...(reinicio === undefined ? {} : { reinicio }) };
   }
   return NextResponse.json({ error: 'INVALID_FIELD_POLICY' }, { status: 400 });
 }
@@ -61,9 +69,9 @@ export function fieldPolicy(value: unknown, actor: ResolvedActor) {
 export function restoredRecordData(fields: Field[], previous: RowData): RowData {
   const data = { ...previous };
   for (const field of fields) {
-    if (field.name === 'decision' && field.protegido?.actor === 'user' &&
-        field.protegido.valores.includes('Aprobar') && selectLabel(field, data[field.id]) === 'Aprobar') {
-      data[field.id] = 'Pendiente';
+    if (field.protegido?.actor === 'user' &&
+        field.protegido.valores.includes(String(selectLabel(field, data[field.id])))) {
+      data[field.id] = resetValue(field.protegido);
     }
   }
   return data;

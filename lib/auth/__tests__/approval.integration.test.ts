@@ -46,8 +46,11 @@ beforeAll(async () => {
   const [table] = await db.insert(schema.tables).values({ name: 'Conversaciones', baseId: base.id }).returning();
   tableId = table.id;
   const [decision, text] = await db.insert(schema.fields).values([
-    { tableId, name: 'decision', type: 'select', protegido: { actor: 'user', valores: ['Aprobar'] },
-      options: { options: [{ id: 'opt_aprobar', value: 'Aprobar' }] } },
+    { tableId, name: 'decision', type: 'select', protegido: { actor: 'user', valores: ['Aprobar', 'Omitir', 'Rehacer'] },
+      options: { options: [
+        { id: 'opt_pendiente', value: 'Pendiente' }, { id: 'opt_aprobar', value: 'Aprobar' },
+        { id: 'opt_omitir', value: 'Omitir' }, { id: 'opt_rehacer', value: 'Rehacer' },
+      ] } },
     { tableId, name: 'texto_final', type: 'text' },
   ]).returning();
   decisionId = decision.id;
@@ -90,6 +93,48 @@ describe('aprobación protegida de FluxTable', () => {
     expect((await patchBatch(batch, batchContext())).status).toBe(403);
     expect((await readRow())?.data[decisionId]).toBe('Pendiente');
     expect(await testDb.db.query.auditLogs.findMany()).toEqual([]);
+  });
+
+  it.each(['Aprobar', 'Omitir', 'Rehacer'])('rechaza al token escribir %s (por etiqueta o id) en fila y lote', async (label) => {
+    const auth = { authorization: `Token ${apiKey}` };
+    const id = `opt_${label.toLowerCase()}`;
+    for (const value of [label, id]) {
+      expect((await patchRow(request('PATCH', `/${rowId}`, auth, { decision: value }), rowContext())).status).toBe(403);
+      const batch = request('PATCH', '/batch', auth, { items: [{ id: rowId, decision: value }] });
+      expect((await patchBatch(batch, batchContext())).status).toBe(403);
+      expect((await createRow(request('POST', '', auth, { decision: value }), batchContext())).status).toBe(403);
+    }
+    expect((await readRow())?.data[decisionId]).toBe('Pendiente');
+    expect(await testDb.db.query.auditLogs.findMany()).toEqual([]);
+  });
+
+  it('permite al token escribir Pendiente en fila y lote, auditado como token', async () => {
+    const auth = { authorization: `Token ${apiKey}` };
+    expect((await patchRow(request('PATCH', `/${rowId}`, auth, { decision: 'Pendiente' }), rowContext())).status).toBe(200);
+    const batch = request('PATCH', '/batch', auth, { items: [{ id: rowId, decision: 'opt_pendiente' }] });
+    expect((await patchBatch(batch, batchContext())).status).toBe(200);
+    const logs = await testDb.db.query.auditLogs.findMany();
+    expect(logs.length).toBeGreaterThan(0);
+    expect(logs.every((log) => log.actorType !== 'user' && log.actorId !== userId)).toBe(true);
+  });
+
+  it.each(['opt_aprobar', 'opt_omitir', 'opt_rehacer'])('permite a la sesión humana escribir %s y audita al usuario', async (id) => {
+    const human = { cookie: 'fluxtable_session=sesion-valida' };
+    expect((await patchRow(request('PATCH', `/${rowId}`, human, { decision: id }), rowContext())).status).toBe(200);
+    expect((await readRow())?.data[decisionId]).toBe(id);
+    const batch = request('PATCH', '/batch', human, { items: [{ id: rowId, decision: id }] });
+    expect((await patchBatch(batch, batchContext())).status).toBe(200);
+    const logs = await testDb.db.query.auditLogs.findMany();
+    expect(logs.length).toBeGreaterThan(0);
+    expect(logs.every((log) => log.actorType === 'user' && log.actorId === userId)).toBe(true);
+  });
+
+  it.each(['opt_omitir', 'opt_rehacer'])('vuelve a Pendiente si un token edita el texto tras %s', async (id) => {
+    await testDb.db.update(schema.records).set({ data: { [decisionId]: id, [textId]: 'Borrador sintético' } })
+      .where(eq(schema.records.id, rowId));
+    const write = request('PATCH', `/${rowId}`, { authorization: `Token ${apiKey}` }, { texto_final: 'Cambio' });
+    expect((await patchRow(write, rowContext())).status).toBe(200);
+    expect((await readRow())?.data).toMatchObject({ [decisionId]: 'Pendiente', [textId]: 'Cambio' });
   });
 
   it('devuelve 403 desde el middleware para sesión inválida en fila y lote', async () => {
@@ -151,6 +196,17 @@ it('lista con filtro de servidor, orden y navegación por páginas', async () =>
   expect(data).toMatchObject({ count: 3, previous: null, results: [{ texto_final: 'Zeta' }] });
   const next = await listRows(new NextRequest(data.next, { headers }), batchContext());
   expect(await next.json()).toMatchObject({ count: 3, results: [{ texto_final: 'Borrador sintético' }] });
+});
+
+it('restaura filas con Omitir o Rehacer como Pendiente', async () => {
+  for (const id of ['opt_omitir', 'opt_rehacer']) {
+    await testDb.db.update(schema.records).set({ data: { [decisionId]: id }, deletedAt: new Date() })
+      .where(eq(schema.records.id, rowId));
+    const human = new NextRequest(`http://localhost/api/v1/trash/${rowId}/restore`,
+      { method: 'POST', headers: { cookie: 'fluxtable_session=sesion-valida' } });
+    expect((await restoreTrash(human, { params: Promise.resolve({ id: rowId }) })).status).toBe(200);
+    expect((await readRow())?.data[decisionId]).toBe('Pendiente');
+  }
 });
 
 it('restaura una fila antes aprobada con la decisión Pendiente', async () => {
