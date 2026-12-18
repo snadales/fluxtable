@@ -115,7 +115,7 @@ export const fields = pgTable('fields', {
     ] 
   }).notNull(),
   options: jsonb('options').$type<Record<string, any>>().default({}).notNull(),
-  protegido: jsonb('protegido').$type<{ actor: 'user'; valores: string[] }>(),
+  protegido: jsonb('protegido').$type<{ actor: 'user'; valores: string[]; reinicio?: string }>(),
   order: integer('order').default(0).notNull(),
   width: integer('width').default(200).notNull(),
   isPrimary: boolean('is_primary').default(false).notNull(),

@@ -2,6 +2,17 @@
 
 ---
 
+## [2026-12-18] FT-2: decisiones protegidas declaradas por campo (snadales/LinkedIn#148)
+
+- **Intención:** Que `Aprobar`, `Omitir` y `Rehacer` del campo `decision` sean solo humanas; un token de API solo escribe `Pendiente`.
+- **Cambios realizados:**
+  - `lib/record-policy.ts`: la invalidación al editar `texto_final`/`borrador` y la restauración (papelera) ya no codifican `decision`/`Aprobar`; valen para cualquier valor de `protegido.valores`. Vuelven a `protegido.reinicio` (opcional, por defecto `Pendiente`).
+  - `db/schema.ts` y `fieldPolicy`: `protegido` admite `reinicio` (validado: texto no vacío y fuera de `valores`). Sin migración: es JSONB.
+  - Tests en `lib/auth/__tests__/approval.integration.test.ts`: token rechazado con las tres decisiones (fila, lote y alta), token puede `Pendiente`, humano con sesión puede las tres y se audita su usuario, reinicio y restauración con Omitir/Rehacer.
+- **Uso:** `PATCH /api/database/fields/{id}` con sesión humana: `{"protegido":{"actor":"user","valores":["Aprobar","Omitir","Rehacer"]}}`.
+
+---
+
 ## [2026-12-16] Previsualización de Fotos, Drawer Dinámico y Redirect 401 (#59)
 
 - **Intención:** Permitir previsualización directa de imágenes de catálogo en grilla/ficha y evitar que la pantalla de Workspaces quede bloqueada cuando expira la sesión.
