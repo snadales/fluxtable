@@ -23,13 +23,7 @@ export function SharedDashboardsShell({ user }: SharedDashboardsShellProps) {
       const st = useDashboardStore.getState();
       // Si el enlace directo no abrió uno, se abre el primero compartido.
       if (!st.activeDashboard && st.dashboards?.length) {
-        let pending = false;
-        try {
-          pending = Boolean(sessionStorage.getItem('ft_deeplink'));
-        } catch {
-          /* sin sessionStorage */
-        }
-        if (!pending) await selectDashboard(st.dashboards[0].id);
+        if (!location.pathname.startsWith('/d/')) await selectDashboard(st.dashboards[0].id);
       }
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps

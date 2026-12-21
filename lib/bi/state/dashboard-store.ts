@@ -34,6 +34,8 @@ export interface DashboardState {
   refreshActiveDashboard: () => Promise<void>;
 }
 
+let selection = 0;
+
 export const useDashboardStore = create<DashboardState>((set, get) => ({
   dashboards: [],
   folders: [],
@@ -67,21 +69,19 @@ export const useDashboardStore = create<DashboardState>((set, get) => ({
         isLoading: false,
       });
 
-      // Si no hay dashboard seleccionado y hay al menos uno, seleccionar el primero
-      if (!get().activeDashboard && dashData.dashboards && dashData.dashboards.length > 0) {
-        get().selectDashboard(dashData.dashboards[0].id);
-      }
     } catch (err: any) {
       set({ error: err.message, isLoading: false });
     }
   },
 
   selectDashboard: async (idOrCode: string) => {
+    const request = ++selection;
     try {
       set({ isLoading: true, error: null });
       const res = await fetch(`/api/bi/dashboards/${idOrCode}`);
       const data = await res.json();
 
+      if (request !== selection) return;
       if (data.dashboard) {
         const firstTabId = data.dashboard.tabs && data.dashboard.tabs.length > 0
           ? data.dashboard.tabs[0].id
@@ -95,7 +95,7 @@ export const useDashboardStore = create<DashboardState>((set, get) => ({
           isLoading: false,
         });
       } else {
-        set({ error: data.message || 'Dashboard no encontrado', isLoading: false });
+        set({ activeDashboard: null, error: data.message || 'Dashboard no encontrado', isLoading: false });
       }
     } catch (err: any) {
       set({ error: err.message, isLoading: false });

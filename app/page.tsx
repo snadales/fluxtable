@@ -1,5 +1,7 @@
 'use client';
 
+import { dashboardPath, dashboardTab, navigate } from '@/lib/navigation';
+import { gridPath, readFilters, fitsLink } from '@/lib/grid-navigation';
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { DataGrid, ColumnDef, RowData } from '@/components/grid/data-grid';
 import { CalendarView } from '@/components/calendar/calendar-view';
@@ -311,7 +313,10 @@ export default function HomePage() {
   }, [columns, hiddenFieldIds]);
 
   // 1. Cargar datos reales y columnas dinámicas desde la API local
+  const [loadedTable, setLoadedTable] = useState('');
+  const dataRequest = React.useRef(0);
   const loadData = useCallback(async (targetId: string = currentTableId) => {
+    const request = ++dataRequest.current;
     try {
       setIsLoading(true);
 
@@ -319,9 +324,11 @@ export default function HomePage() {
       let currentCols: ColumnDef[] = DEFAULT_COLUMNS;
       try {
         const fieldsRes = await fetch(`/api/database/fields/table/${targetId}`);
+        if (request !== dataRequest.current) return;
         setTableAccess({ id: targetId, role: fieldsRes.ok ? fieldsRes.headers.get('X-Workspace-Role') : null });
         if (fieldsRes.ok) {
           const fData = await fieldsRes.json();
+          if (request !== dataRequest.current) return;
           if (Array.isArray(fData)) {
             currentCols = fData.map((f: any) => ({
               id: f.name,
@@ -346,6 +353,7 @@ export default function HomePage() {
       const res = await fetch(`/api/database/rows/table/${targetId}?user_field_names=true`);
       if (res.ok) {
         const json = await res.json();
+        if (request !== dataRequest.current) return;
         const mappedRows: RowData[] = (json.results || []).map((r: any) => {
           const rowData: Record<string, any> = {};
           currentCols.forEach((col) => {
@@ -365,7 +373,10 @@ export default function HomePage() {
     } catch (e) {
       console.error('Error al cargar datos:', e);
     } finally {
-      setIsLoading(false);
+      if (request === dataRequest.current) {
+        setIsLoading(false);
+        setLoadedTable(targetId);
+      }
     }
   }, [currentTableId]);
 
@@ -374,7 +385,7 @@ export default function HomePage() {
     try {
       const res = await fetch('/api/database/workspaces');
       if (res.status === 401) {
-        window.location.href = '/login';
+        window.location.href = '/login?next=' + encodeURIComponent(location.pathname + location.search);
         return;
       }
       if (res.ok) {
@@ -403,7 +414,6 @@ export default function HomePage() {
         if (tList.length > 0) {
           const firstTbl = tList[0];
           const tableIdentifier = firstTbl.legacyId ? String(firstTbl.legacyId) : firstTbl.id;
-          setCurrentTableId(tableIdentifier);
           await openTableTab(tableIdentifier, firstTbl.name);
           return;
         } else {
@@ -455,11 +465,12 @@ export default function HomePage() {
 
   // Cambiar entre tablas
   const handleSwitchTable = async (tableIdentifier: string) => {
+    if (tableIdentifier === currentTableId) return;
     setCurrentTableId(tableIdentifier);
-    await Promise.all([
-      loadMetadata(tableIdentifier),
-      loadData(tableIdentifier),
-    ]);
+    setRows([]);
+    setSearchQuery('');
+    setSelectedRecord(null);
+    setNotice('');
   };
 
   // Selección y Conmutación de Pestañas (Issue #33)
@@ -521,12 +532,12 @@ export default function HomePage() {
     setActiveTabId(tabId);
     await handleSwitchTable(tableIdentifier);
     setViewMode('database');
-  }, [tablesList, metadata.tableName]);
+  }, [tablesList, metadata.tableName, currentTableId]);
 
   // Abrir dashboard en pestaña
   const openDashboardTab = useCallback(async (dashboardId?: string, codeHint?: string, nameHint?: string) => {
     let store = useDashboardStore.getState();
-    if (!store.dashboards || store.dashboards.length === 0) {
+    if (!dashboardId && !store.dashboards.length) {
       await store.fetchDashboardsAndFolders();
       store = useDashboardStore.getState();
     }
@@ -535,12 +546,12 @@ export default function HomePage() {
     let foundDash = store.dashboards?.find(d => d.id === targetId || d.code === targetId);
 
     // Si no se encuentra el dashboard solicitado o no se pasó ID, seleccionar el primer dashboard disponible
-    if (!foundDash && store.dashboards && store.dashboards.length > 0) {
+    if (!targetId && !foundDash && store.dashboards && store.dashboards.length > 0) {
       foundDash = store.dashboards[0];
       targetId = foundDash.id || foundDash.code;
     }
 
-    const effectiveId = targetId || 'D002';
+    const effectiveId = foundDash?.id || targetId || 'D002';
     const tabId = `dashboard-${effectiveId}`;
     const title = nameHint || foundDash?.name || `Dashboard ${effectiveId}`;
     const code = codeHint || foundDash?.code || 'D';
@@ -568,44 +579,86 @@ export default function HomePage() {
     setViewMode('analytics');
   }, []);
 
-  // Enlace directo (deep link): /?dashboard=D003&tab=1  (tab = número o parte del nombre de la pestaña).
-  // Se guarda en sessionStorage para sobrevivir al login con Google (que vuelve a «/»).
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-    let target: { dash: string; tab: string | null } | null = null;
-    try {
-      const q = new URLSearchParams(window.location.search);
-      const d = q.get('dashboard');
-      if (d) {
-        target = { dash: d, tab: q.get('tab') };
-        sessionStorage.setItem('ft_deeplink', JSON.stringify(target));
-      } else {
-        const saved = sessionStorage.getItem('ft_deeplink');
-        if (saved) target = JSON.parse(saved);
-      }
-    } catch { /* sin sessionStorage: se usa solo la URL */ }
-    if (!target) return;
-    const { dash, tab } = target;
-    (async () => {
-      let store = useDashboardStore.getState();
-      if (!store.dashboards || store.dashboards.length === 0) {
-        await store.fetchDashboardsAndFolders();
-        store = useDashboardStore.getState();
-      }
-      const found = store.dashboards?.find((x: any) => x.code === dash || x.id === dash);
-      if (!found) return; // sin sesión o dashboard inexistente: conserva el enlace guardado
-      await openDashboardTab(found.id, found.code, found.name);
-      const active = useDashboardStore.getState().activeDashboard;
-      if (tab && active?.tabs?.length) {
-        const idx = /^\d+$/.test(tab) ? Number(tab) - 1 : -1;
-        const t = idx >= 0 ? active.tabs[idx] : active.tabs.find((x: any) => x.name.toLowerCase().includes(tab.toLowerCase()));
-        if (t) useDashboardStore.getState().setActiveTab(t.id);
-      }
-      try { sessionStorage.removeItem('ft_deeplink'); } catch { /* noop */ }
-    })();
-  }, [openDashboardTab]);
+  const [pendingPath, setPendingPath] = useState<string | null>(null);
+  const [notice, setNotice] = useState('');
+  const dashboard = useDashboardStore(s => s.activeDashboard);
+  const dashboardTabId = useDashboardStore(s => s.activeTabId);
+  const [initialized, setInitialized] = useState(false);
+  const restore = React.useRef(() => {});
+  restore.current = () => {
+    const path = location.pathname + location.search;
+    const parts = location.pathname.split('/');
+    setNotice('');
+    setSelectedRecord(null);
+    if (parts[1] === 't') {
+      setPendingPath(path);
+      void openTableTab(parts[2]);
+    } else if (parts[1] === 'd') {
+      setPendingPath(path);
+      void openDashboardTab(parts[2]).then(() => {
+        if (location.pathname + location.search !== path) return;
+        const store = useDashboardStore.getState();
+        const tab = dashboardTab(store.activeDashboard?.tabs ?? [], new URLSearchParams(location.search).get('tab'));
+        if (tab) store.setActiveTab(tab.id);
+        setPendingPath(null);
+      });
+    } else {
+      setPendingPath(null);
+      setViewMode('workspaces');
+      setActiveTabId('workspaces');
+    }
+  };
 
-  // Abrir catálogo en pestaña
+  useEffect(() => {
+    const read = () => restore.current();
+    read();
+    setInitialized(true);
+    window.addEventListener('popstate', read);
+    return () => window.removeEventListener('popstate', read);
+  }, []);
+
+  const showOperations = () => {
+    setActiveCustomViewName('Operaciones & Recursos');
+    const visible = ['Servicio', 'Host', 'Criticidad', 'Watchdog WF009', 'Recursos (RAM/CPU)', 'Estado', 'URL / Acceso'];
+    setHiddenFieldIds(columns.filter(c => !visible.includes(c.name)).map(c => c.id));
+  };
+
+  // Una entrada del historial se aplica después de recibir tanto vistas como filas.
+  useEffect(() => {
+    if (!pendingPath?.startsWith('/t/') || !savedGrid.loaded || isLoading || loadedTable !== currentTableId) return;
+    const url = new URL(pendingPath, location.origin);
+    const [, , table, , id] = url.pathname.split('/');
+    if (table !== currentTableId) return;
+    const view = savedGrid.views.find(v => v.id === id);
+    savedGrid.select(view ?? null);
+    if (id === 'operations') showOperations();
+    else if (id === 'calendar' || id === 'kanban' || id === 'form') setActiveView(id);
+    else if (!view && id !== 'grid') setNotice('Vista no disponible. Se abrió la cuadrícula.');
+    const override = readFilters(url.searchParams.get('f'));
+    if (override === null) setNotice('Se ignoraron los filtros inválidos o de más de 2 KB.');
+    else if (override) setFilters(override);
+    setSearchQuery(url.searchParams.get('q') ?? '');
+    const rowId = url.searchParams.get('r');
+    setSelectedRecord(rows.find(r => String(r.id) === rowId) ?? null);
+    setPendingPath(null);
+  }, [pendingPath, savedGrid, isLoading, loadedTable, currentTableId, rows, columns]);
+
+  useEffect(() => {
+    if (pendingPath || !initialized) return;
+    if (viewMode === 'analytics' || user.role === 'shared') {
+      if (!dashboard) return;
+      const index = dashboard.tabs?.findIndex((t: { id: string }) => t.id === dashboardTabId) ?? -1;
+      navigate(dashboardPath(dashboard.id, Math.max(1, index + 1)));
+    } else if (viewMode === 'database') {
+      if (!savedGrid.loaded) return;
+      const view = savedGrid.selected?.id ?? (activeCustomViewName === 'Operaciones & Recursos' ? 'operations' : activeView);
+      const path = gridPath(currentTableId, view, selectedRecord?.id, searchQuery, filters, savedGrid.selected?.config.filters);
+      const sameRecord = new URLSearchParams(location.search).get('r') === (selectedRecord?.id ?? null);
+      navigate(path, location.pathname === path.split('?')[0] && sameRecord);
+    } else navigate('/');
+  }, [initialized, pendingPath, viewMode, user.role, dashboard, dashboardTabId, savedGrid, currentTableId,
+    activeCustomViewName, activeView, selectedRecord, searchQuery, filters]);
+
   const openCatalogTab = useCallback((base: any, defaultTab: 'indicators' | 'charts' | 'tables' | 'dashboards' = 'indicators') => {
     const tabId = `catalog-${base.id || base.name}`;
     const title = `📁 ${base.name}`;
@@ -1450,12 +1503,7 @@ export default function HomePage() {
                   type="button"
                   onClick={() => {
                     savedGrid.select(null);
-                    setActiveCustomViewName('Operaciones & Recursos');
-                    setActiveView('grid');
-                    // Mantener visibles campos operacionales
-                    const opFieldNames = ['Servicio', 'Host', 'Criticidad', 'Watchdog WF009', 'Recursos (RAM/CPU)', 'Estado', 'URL / Acceso'];
-                    const toHide = columns.filter((c) => !opFieldNames.includes(c.name)).map((c) => c.id);
-                    setHiddenFieldIds(toHide);
+                    showOperations();
                     setShowViewPickerPopover(false);
                   }}
                   className={`w-full flex items-center justify-between px-3 py-2 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors text-left ${
@@ -1867,6 +1915,7 @@ export default function HomePage() {
         </div>
       </div>
 
+      {notice && <button className="bg-amber-50 text-amber-900 text-sm p-2" onClick={() => setNotice('')}>{notice} · Cerrar</button>}
       {/* Main Content Area */}
       <main className="flex-1 overflow-auto p-4">
         {isLoading ? (
