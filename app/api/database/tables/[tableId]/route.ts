@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/db';
-import { tables, bases, workspaces } from '@/db/schema';
+import { tables, bases } from '@/db/schema';
 import { eq } from 'drizzle-orm';
-import { resolveTableId } from '@/lib/table-resolver';
+import { authorizeTable } from '@/lib/auth/database-access';
 
 interface RouteContext {
   params: Promise<{ tableId: string }>;
@@ -11,11 +11,9 @@ interface RouteContext {
 export async function GET(request: NextRequest, context: RouteContext) {
   try {
     const { tableId: tableParam } = await context.params;
-    const tableId = await resolveTableId(tableParam);
-
-    if (!tableId) {
-      return NextResponse.json({ error: 'Tabla no encontrada' }, { status: 404 });
-    }
+    const access = await authorizeTable(request, tableParam, 'viewer');
+    if (!access.authenticated) return access.response;
+    const { tableId } = access;
 
     const table = await db.query.tables.findFirst({
       where: eq(tables.id, tableId),
@@ -56,11 +54,9 @@ export async function GET(request: NextRequest, context: RouteContext) {
 export async function PATCH(request: NextRequest, context: RouteContext) {
   try {
     const { tableId: tableParam } = await context.params;
-    const tableId = await resolveTableId(tableParam);
-
-    if (!tableId) {
-      return NextResponse.json({ error: 'Tabla no encontrada' }, { status: 404 });
-    }
+    const access = await authorizeTable(request, tableParam, 'admin');
+    if (!access.authenticated) return access.response;
+    const { tableId } = access;
 
     const body = await request.json();
     const { 
@@ -104,11 +100,9 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
 export async function DELETE(request: NextRequest, context: RouteContext) {
   try {
     const { tableId: tableParam } = await context.params;
-    const tableId = await resolveTableId(tableParam);
-
-    if (!tableId) {
-      return NextResponse.json({ error: 'Tabla no encontrada' }, { status: 404 });
-    }
+    const access = await authorizeTable(request, tableParam, 'admin');
+    if (!access.authenticated) return access.response;
+    const { tableId } = access;
 
     await db.update(tables).set({ deletedAt: new Date() }).where(eq(tables.id, tableId));
 

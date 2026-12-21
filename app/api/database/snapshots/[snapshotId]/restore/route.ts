@@ -21,14 +21,14 @@ export async function POST(req: NextRequest, context: RouteContext) {
       return NextResponse.json({ error: 'SNAPSHOT_NOT_FOUND' }, { status: 404 });
     }
 
-    const { table, records: savedRecords } = snapshot.data;
-    const tableId = snapshot.tableId || table?.id;
+    const { records: savedRecords } = snapshot.data;
+    const tableId = snapshot.tableId;
 
     if (!tableId) {
       return NextResponse.json({ error: 'INVALID_SNAPSHOT_DATA', message: 'No hay tableId asociado' }, { status: 400 });
     }
 
-    const access = await authorizeTable(req, tableId);
+    const access = await authorizeTable(req, tableId, 'admin');
     if (!access.authenticated) return access.response;
     if (access.actor.actorType !== 'user') return NextResponse.json({ error: 'HUMAN_RESTORE_REQUIRED' }, { status: 403 });
 

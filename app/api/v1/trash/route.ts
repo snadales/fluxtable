@@ -1,20 +1,17 @@
-import { NextResponse } from 'next/server';
-import { db, schema } from '@/db';
-import { isNotNull } from 'drizzle-orm';
+import { NextRequest, NextResponse } from 'next/server';
+import { db } from '@/db';
+import { bases, records, tables } from '@/db/schema';
+import { and, eq, getTableColumns, inArray, isNotNull, isNull } from 'drizzle-orm';
+import { workspaceScope } from '@/lib/auth/database-access';
 
-export async function GET() {
-  try {
-    const deletedRecords = await db
-      .select()
-      .from(schema.records)
-      .where(isNotNull(schema.records.deletedAt))
-      .orderBy(schema.records.deletedAt);
-
-    return NextResponse.json({
-      count: deletedRecords.length,
-      trash: deletedRecords,
-    });
-  } catch (err: any) {
-    return NextResponse.json({ error: err.message }, { status: 500 });
-  }
+export async function GET(req: NextRequest) {
+  const scope = await workspaceScope(req, 'editor', req.nextUrl.searchParams.get('workspaceId') ?? undefined);
+  if (!scope.authenticated) return scope.response;
+  const trash = await db.select(getTableColumns(records)).from(records)
+    .innerJoin(tables, eq(tables.id, records.tableId))
+    .innerJoin(bases, eq(bases.id, tables.baseId))
+    .where(and(isNotNull(records.deletedAt), isNull(tables.deletedAt), isNull(bases.deletedAt),
+      inArray(bases.workspaceId, scope.ids)))
+    .orderBy(records.deletedAt);
+  return NextResponse.json({ count: trash.length, trash });
 }

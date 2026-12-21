@@ -20,7 +20,7 @@ export async function GET(req: NextRequest, context: RouteContext) {
       return NextResponse.json({ error: 'WEBHOOK_NOT_FOUND' }, { status: 404 });
     }
 
-    const access = await authorizeTable(req, webhook.tableId);
+    const access = await authorizeTable(req, webhook.tableId, 'admin');
     if (!access.authenticated) return access.response;
     return NextResponse.json(webhookConfigResponse(webhook));
   } catch {
@@ -36,7 +36,7 @@ export async function PATCH(req: NextRequest, context: RouteContext) {
       where: eq(schema.webhooks.id, webhookId),
     });
     if (!webhook) return NextResponse.json({ error: 'WEBHOOK_NOT_FOUND' }, { status: 404 });
-    const access = await authorizeTable(req, webhook.tableId);
+    const access = await authorizeTable(req, webhook.tableId, 'admin');
     if (!access.authenticated) return access.response;
     const body = await req.json();
     if ((webhook.secretEnv || body.secretEnv != null) && access.actor.actorType !== 'user') {
@@ -85,7 +85,7 @@ export async function DELETE(req: NextRequest, context: RouteContext) {
       where: eq(schema.webhooks.id, webhookId),
     });
     if (!webhook) return new NextResponse(null, { status: 204 });
-    const access = await authorizeTable(req, webhook.tableId);
+    const access = await authorizeTable(req, webhook.tableId, 'admin');
     if (!access.authenticated) return access.response;
     if (webhook.secretEnv && access.actor.actorType !== 'user') {
       return NextResponse.json({ error: 'SIGNED_WEBHOOK_REQUIRES_USER' }, { status: 403 });

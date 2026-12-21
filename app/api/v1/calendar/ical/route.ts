@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/db';
 import { records, tables } from '@/db/schema';
 import { eq, and, isNull } from 'drizzle-orm';
-import { resolveTableId } from '@/lib/table-resolver';
+import { authorizeTable } from '@/lib/auth/database-access';
 
 export async function GET(request: NextRequest) {
   try {
@@ -10,10 +10,9 @@ export async function GET(request: NextRequest) {
     const tableParam = searchParams.get('tableId') || '865';
     const dateFieldParam = searchParams.get('dateField') || 'Fecha Estimada Arribo';
 
-    const tableId = await resolveTableId(tableParam);
-    if (!tableId) {
-      return new NextResponse('Tabla no encontrada', { status: 404 });
-    }
+    const access = await authorizeTable(request, tableParam, 'viewer');
+    if (!access.authenticated) return access.response;
+    const { tableId } = access;
 
     // Obtener información de la tabla
     const tableInfo = await db.query.tables.findFirst({

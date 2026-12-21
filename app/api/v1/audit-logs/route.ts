@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/db';
-import { auditLogs, tables } from '@/db/schema';
-import { desc, eq, and, sql } from 'drizzle-orm';
+import { auditLogs } from '@/db/schema';
+import { desc, eq, and, sql, inArray } from 'drizzle-orm';
+
+import { workspaceScope, authorizeTable } from '@/lib/auth/database-access';
 
 export async function GET(req: NextRequest) {
   try {
@@ -13,10 +15,14 @@ export async function GET(req: NextRequest) {
     const limitParam = parseInt(searchParams.get('limit') || '50', 10);
     const limit = Math.min(Math.max(limitParam, 1), 200);
 
-    const conditions = [];
+    const scope = await workspaceScope(req, 'admin', searchParams.get('workspaceId') ?? undefined);
+    if (!scope.authenticated) return scope.response;
+    const conditions = [inArray(auditLogs.workspaceId, scope.ids)];
 
     if (tableId) {
-      conditions.push(eq(auditLogs.tableId, tableId as any));
+      const access = await authorizeTable(req, tableId, 'admin');
+      if (!access.authenticated) return access.response;
+      conditions.push(eq(auditLogs.tableId, access.tableId));
     }
     if (recordId) {
       conditions.push(eq(auditLogs.recordId, recordId as any));

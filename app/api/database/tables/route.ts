@@ -1,17 +1,25 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/db';
 import { tables, bases, fields } from '@/db/schema';
-import { isNull, desc, eq, and } from 'drizzle-orm';
+import { isNull, desc, eq, and, inArray } from 'drizzle-orm';
+
+import { authorizeBase, workspaceScope } from '@/lib/auth/database-access';
 
 export async function GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url);
     const baseId = searchParams.get('base_id');
 
-    let queryWhere = isNull(tables.deletedAt);
+    const scope = await workspaceScope(request, 'viewer');
+    if (!scope.authenticated) return scope.response;
     if (baseId) {
-      queryWhere = and(isNull(tables.deletedAt), eq(tables.baseId, baseId as any)) as any;
+      const access = await authorizeBase(request, baseId, 'viewer');
+      if (!access.authenticated) return access.response;
     }
+    const activeBases = db.select({ id: bases.id }).from(bases)
+      .where(and(isNull(bases.deletedAt), inArray(bases.workspaceId, scope.ids)));
+    const queryWhere = and(isNull(tables.deletedAt), inArray(tables.baseId, activeBases),
+      baseId ? eq(tables.baseId, baseId) : undefined);
 
     const allTables = await db.query.tables.findMany({
       where: queryWhere,
@@ -53,9 +61,14 @@ export async function POST(request: NextRequest) {
     }
 
     let targetBaseId = customBaseId;
-    if (!targetBaseId) {
+    if (targetBaseId) {
+      const access = await authorizeBase(request, targetBaseId, 'admin');
+      if (!access.authenticated) return access.response;
+    } else {
+      const scope = await workspaceScope(request, 'admin');
+      if (!scope.authenticated) return scope.response;
       const firstBase = await db.query.bases.findFirst({
-        where: isNull(bases.deletedAt),
+        where: and(isNull(bases.deletedAt), inArray(bases.workspaceId, scope.ids)),
       });
       if (!firstBase) {
         return NextResponse.json({ error: 'No existe ninguna base activa' }, { status: 404 });

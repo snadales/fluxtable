@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db, schema } from '@/db';
 import { eq, and, isNull } from 'drizzle-orm';
-import { resolveTableId } from '@/lib/table-resolver';
+import { authorizeTable } from '@/lib/auth/database-access';
 
 interface RouteContext {
   params: Promise<{ tableId: string }>;
@@ -11,10 +11,9 @@ interface RouteContext {
 export async function GET(req: NextRequest, context: RouteContext) {
   try {
     const { tableId: rawTableId } = await context.params;
-    const tableId = await resolveTableId(rawTableId);
-    if (!tableId) {
-      return NextResponse.json({ error: 'TABLE_NOT_FOUND' }, { status: 404 });
-    }
+    const access = await authorizeTable(req, rawTableId, 'admin');
+    if (!access.authenticated) return access.response;
+    const { tableId } = access;
 
     const tableSnapshots = await db
       .select({
@@ -37,10 +36,9 @@ export async function GET(req: NextRequest, context: RouteContext) {
 export async function POST(req: NextRequest, context: RouteContext) {
   try {
     const { tableId: rawTableId } = await context.params;
-    const tableId = await resolveTableId(rawTableId);
-    if (!tableId) {
-      return NextResponse.json({ error: 'TABLE_NOT_FOUND' }, { status: 404 });
-    }
+    const access = await authorizeTable(req, rawTableId, 'admin');
+    if (!access.authenticated) return access.response;
+    const { tableId } = access;
 
     const body = await req.json().catch(() => ({}));
     const snapshotName = body.name || `Snapshot ${new Date().toLocaleDateString('es-CL')} ${new Date().toLocaleTimeString('es-CL')}`;

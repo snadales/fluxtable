@@ -12,7 +12,7 @@ interface RouteContext {
 export async function GET(req: NextRequest, context: RouteContext) {
   try {
     const { tableId: rawTableId } = await context.params;
-    const access = await authorizeTable(req, rawTableId);
+    const access = await authorizeTable(req, rawTableId, 'admin');
     if (!access.authenticated) return access.response;
     const { tableId } = access;
 
@@ -32,7 +32,7 @@ export async function GET(req: NextRequest, context: RouteContext) {
 export async function POST(req: NextRequest, context: RouteContext) {
   try {
     const { tableId: rawTableId } = await context.params;
-    const access = await authorizeTable(req, rawTableId);
+    const access = await authorizeTable(req, rawTableId, 'admin');
     if (!access.authenticated) return access.response;
     const { tableId } = access;
 

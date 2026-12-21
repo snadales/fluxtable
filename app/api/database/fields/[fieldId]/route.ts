@@ -83,7 +83,7 @@ export async function DELETE(req: NextRequest, context: RouteContext) {
       where: and(eq(schema.fields.id, fieldId), isNull(schema.fields.deletedAt)),
     });
     if (!field) return NextResponse.json({ error: 'Campo no encontrado' }, { status: 404 });
-    const access = await authorizeTable(req, field.tableId);
+    const access = await authorizeTable(req, field.tableId, 'admin');
     if (!access.authenticated) return access.response;
     if (field.protegido && access.actor.actorType !== 'user') {
       return NextResponse.json({ error: 'HUMAN_FIELD_REQUIRED' }, { status: 403 });
