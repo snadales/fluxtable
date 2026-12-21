@@ -1,3 +1,4 @@
+import { validFieldOptions } from '@/lib/field-conversion';
 import { NextRequest, NextResponse } from 'next/server';
 import { db, schema } from '@/db';
 import { eq, and, isNull } from 'drizzle-orm';
@@ -40,7 +41,10 @@ export async function POST(req: NextRequest, context: RouteContext) {
     const policy = fieldPolicy(protegido, access.actor);
     if (policy instanceof NextResponse) return policy;
 
-    if (!name || typeof name !== 'string') {
+    if (!schema.fields.type.enumValues?.includes(type) || !validFieldOptions(type, options)) {
+      return NextResponse.json({ error: 'Tipo u opciones de campo inválidos' }, { status: 400 });
+    }
+    if (typeof name !== 'string' || !name.trim()) {
       return NextResponse.json({ error: 'El nombre del campo es requerido' }, { status: 400 });
     }
 

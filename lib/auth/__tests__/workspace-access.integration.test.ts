@@ -1,3 +1,5 @@
+import { triggerTableWebhooks } from '@/lib/webhook-dispatcher';
+import * as convert from '@/app/api/database/fields/[fieldId]/convert/route';
 import * as viewRoute from '@/app/api/database/views/table/[tableId]/[viewId]/route';
 import { createHash, randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
@@ -411,4 +413,111 @@ it.each(roles)('%s solo puede cambiar y borrar vistas compartidas desde editor',
   expect((await viewRoute.PATCH(req(who, 'PATCH', body), target)).status).toBe(who === 'viewer' ? 403 : 200);
   expect((await viewRoute.DELETE(req('externo', 'DELETE'), target)).status).toBe(404);
   expect((await viewRoute.DELETE(req(who, 'DELETE'), target)).status).toBe(who === 'viewer' ? 403 : 204);
+});
+
+async function columnFixture(values: string[]) {
+  const db = state.database!.db;
+  const [t] = await db.insert(s.tables).values({ baseId: a.base.id, name: 'Importes' }).returning();
+  const [f] = await db.insert(s.fields).values({ tableId: t.id, name: 'Monto', type: 'text' }).returning();
+  const items = await db.insert(s.records).values(values.map(value => ({
+    tableId: t.id, data: { [f.id]: value, otra: 'original' },
+  }))).returning();
+  const target = ctx({ fieldId: f.id });
+  const run = (who: string, extra: object = {}) =>
+    convert.POST(req(who, 'POST', { targetType: 'number', ...extra }), target);
+  const copies = () => db.select().from(s.snapshots).where(eq(s.snapshots.tableId, t.id));
+  const columns = () => db.select().from(s.fields).where(eq(s.fields.tableId, t.id));
+  const read = async (idx = 0) => (await db.select().from(s.records).where(eq(s.records.id, items[idx].id)))[0];
+  return { t, f, target, items, run, copies, columns, read, db };
+}
+
+it.each(roles)('%s convierte en el mismo campo y deshace sin reemplazar registros', async who => {
+  const { f, items, run, copies, columns, read, db } = await columnFixture(['45%', '1.234,5', '', '2', '3', '4']);
+  const preview = await run(who, { dryRun: true });
+  if (who === 'viewer') {
+    expect(preview.status).toBe(403);
+    expect((await run(who)).status).toBe(403);
+    return;
+  }
+  const report = await preview.json();
+  expect(report).toMatchObject({ affected: 6, failed: 0 });
+  expect(report.samples).toHaveLength(5);
+  expect(await copies()).toHaveLength(0);
+  expect((await read()).data[f.id]).toBe('45%');
+  const result = await run(who, { revision: report.revision });
+  expect(result.status).toBe(200);
+  const { snapshotId } = await result.json();
+  expect(await copies()).toHaveLength(1);
+  expect(await columns()).toMatchObject([{ id: f.id, type: 'number' }]);
+  expect((await read()).data[f.id]).toBe(45);
+  expect((await read(1)).data[f.id]).toBe(1234.5);
+  expect((await read(2)).data[f.id]).toBeNull();
+  await db.update(s.records).set({ data: { [f.id]: 45, otra: 'editada' } }).where(eq(s.records.id, items[0].id));
+  const undo = (actor: string) => restore.POST(req(actor, 'POST'), ctx({ snapshotId }));
+  expect((await undo('viewer')).status).toBe(403);
+  if (who !== 'editor') expect((await undo('editor')).status).toBe(403);
+  expect((await undo(who)).status).toBe(200);
+  expect(await columns()).toMatchObject([{ id: f.id, type: 'text' }]);
+  expect((await read()).data).toEqual({ [f.id]: '45%', otra: 'editada' });
+  expect((await undo(who)).status).toBe(409);
+});
+
+it('no escribe con errores de conversión, revisiones obsoletas ni dependencias', async () => {
+  const { t, f, target, run, copies, columns, db, read } = await columnFixture(['12', 'incompatible']);
+  expect((await run('externo')).status).toBe(404);
+  expect((await run('lectura')).status).toBe(403);
+  expect((await run('editor', { targetType: 'inventado' })).status).toBe(400);
+  const report = await (await run('editor', { dryRun: true })).json();
+  expect(report).toMatchObject({ failed: 1, failures: [{ value: 'incompatible' }] });
+  expect((await run('editor')).status).toBe(422);
+  expect((await field.PATCH(req('editor', 'PATCH', { type: 'number' }), target)).status).toBe(422);
+  expect((await read()).data[f.id]).toBe('12');
+  await db.update(s.records).set({ data: { [f.id]: '42' } }).where(eq(s.records.tableId, t.id));
+  expect((await run('editor', { revision: report.revision })).status).toBe(409);
+  await db.insert(s.fields).values([
+    { tableId: t.id, type: 'formula', name: 'Total', options: { formulaExpression: '{Monto} * 2' } },
+    { tableId: t.id, type: 'lookup', name: 'Referencia', options: { targetFieldId: f.id } },
+    { tableId: t.id, type: 'rollup', name: 'Suma', options: { fieldId: f.id } },
+  ]);
+  await db.insert(s.views).values({ name: 'Filtrada', tableId: t.id, config: { filters: [{ fieldId: f.name }] } });
+  const result = await run('owner');
+  expect(result.status).toBe(409);
+  expect((await result.json()).dependencies.sort()).toEqual(['Referencia', 'Suma', 'Total', 'Vista «Filtrada»']);
+  expect(await copies()).toHaveLength(0);
+  expect((await columns()).find(c => c.id === f.id)?.type).toBe('text');
+});
+
+it('mantiene 45 como porcentaje, valida nuevas escrituras y evita pisar ediciones al restaurar', async () => {
+  const { t, f, target, run, read } = await columnFixture(['45']);
+  expect((await run('editor')).status).toBe(200);
+  const version = (await read()).version;
+  const converted = await field.PATCH(req('editor', 'PATCH', { options: { format: 'percent' } }), target);
+  const copy = await converted.json();
+  expect(copy).toMatchObject({ id: f.id, type: 'number', options: { format: 'percent' } });
+  const item = await read();
+  expect(item.data[f.id]).toBe(45);
+  expect(item.version).toBe(version);
+  const change = (value: number) => row.PATCH(req('editor', 'PATCH', { Monto: value }), ctx({ tableId: t.id, rowId: item.id }));
+  expect((await change(101)).status).toBe(400);
+  expect((await change(50)).status).toBe(200);
+  expect((await restore.POST(req('admin', 'POST'), ctx({ snapshotId: copy.snapshotId }))).status).toBe(409);
+  expect((await read()).data[f.id]).toBe(50);
+});
+
+it('limita la restauración de un editor a treinta segundos y conserva la copia administrativa', async () => {
+  const { db, run } = await columnFixture(['45']);
+  const { snapshotId } = await (await run('editor')).json();
+  await db.update(s.snapshots).set({ createdAt: new Date(Date.now() - 31000) }).where(eq(s.snapshots.id, snapshotId));
+  const undo = (who: string) => restore.POST(req(who, 'POST'), ctx({ snapshotId }));
+  expect((await undo('editor')).status).toBe(403);
+  expect((await undo('admin')).status).toBe(200);
+});
+
+it('revierte datos, tipo y copia si falla el registro de eventos dentro de la transacción', async () => {
+  const { run, f, read, copies, columns } = await columnFixture(['42']);
+  vi.mocked(triggerTableWebhooks).mockRejectedValueOnce(new Error('fallo simulado'));
+  expect((await run('editor')).status).toBe(500);
+  expect((await read()).data[f.id]).toBe('42');
+  expect(await columns()).toMatchObject([{ id: f.id, type: 'text' }]);
+  expect(await copies()).toHaveLength(0);
 });

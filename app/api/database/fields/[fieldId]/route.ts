@@ -1,3 +1,5 @@
+import { validFieldOptions } from '@/lib/field-conversion';
+import { convertColumn } from '@/lib/convert-column';
 import { NextRequest, NextResponse } from 'next/server';
 import { db, schema } from '@/db';
 import { authorizeTable } from '@/lib/auth/database-access';
@@ -44,10 +46,23 @@ export async function PATCH(req: NextRequest, context: RouteContext) {
     const policy = fieldPolicy(protegido, access.actor);
     if (policy instanceof NextResponse) return policy;
 
+    const nextType = type === undefined ? field.type : type;
+    const nextOptions = options === undefined ? (nextType === field.type ? field.options : {}) : options;
+    if (!schema.fields.type.enumValues?.includes(nextType) || !validFieldOptions(nextType, nextOptions) ||
+        (name !== undefined && (typeof name !== 'string' || !name.trim()))) {
+      return NextResponse.json({ error: 'Nombre, tipo u opciones de campo inválidos' }, { status: 400 });
+    }
+    if (nextType !== field.type || (nextOptions.format === 'percent') !== (field.options.format === 'percent')) {
+      if ((name !== undefined && name !== field.name) || protegido !== undefined ||
+          (width !== undefined && width !== field.width) || (order !== undefined && order !== field.order)) {
+        return NextResponse.json({ error: 'Guarda la conversión por separado' }, { status: 400 });
+      }
+      return convertColumn(req, fieldId, { targetType: nextType, options: nextOptions }, true);
+    }
+
     const updates: any = { updatedAt: new Date() };
     if (policy !== undefined) updates.protegido = policy;
     if (name !== undefined) updates.name = name;
-    if (type !== undefined) updates.type = type;
     if (options !== undefined) updates.options = options;
     if (width !== undefined) updates.width = width;
     if (order !== undefined) updates.order = order;

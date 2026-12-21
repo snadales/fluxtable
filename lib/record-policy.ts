@@ -18,6 +18,16 @@ const resetValue = (protection: Protection) => protection.reinicio ?? 'Pendiente
 export function applyRecordPolicy(
   fields: Field[], actor: ResolvedActor, changes: RowData, previous: RowData = {},
 ) {
+  for (const field of fields) {
+    if (field.type !== 'number' || field.options.format !== 'percent' || !Object.hasOwn(changes, field.id)) continue;
+    const value = changes[field.id];
+    if (value == null || value === '') continue;
+    const number = typeof value === 'string' && value.trim() ? Number(value.replace(',', '.')) : value;
+    if (typeof number !== 'number' || !Number.isFinite(number) || number < 0 || number > 100) {
+      return NextResponse.json({ error: 'INVALID_PERCENT', message: 'Indica un porcentaje entre 0 y 100' }, { status: 400 });
+    }
+    changes[field.id] = number;
+  }
   if (actor.actorType === 'user') return null;
 
   for (const field of fields) {

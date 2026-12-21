@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db, schema } from '@/db';
-import { eq, and, isNull } from 'drizzle-orm';
+import { eq, and, isNull, sql } from 'drizzle-orm';
 import { authorizeTable } from '@/lib/auth/database-access';
 
 interface RouteContext {
@@ -21,6 +21,7 @@ export async function GET(req: NextRequest, context: RouteContext) {
         name: schema.snapshots.name,
         tableId: schema.snapshots.tableId,
         createdAt: schema.snapshots.createdAt,
+        isConversion: sql<boolean>`${schema.snapshots.data} ? 'conversion'`,
       })
       .from(schema.snapshots)
       .where(eq(schema.snapshots.tableId, tableId as any))

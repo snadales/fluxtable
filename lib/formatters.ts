@@ -106,3 +106,8 @@ export function formatProgress(value: number | null | undefined): {
 
   return { percent, colorClass };
 }
+
+export function formatNumber(value: number | string | null | undefined, format?: string) {
+  if (value == null || value === '') return '';
+  return format === 'percent' ? String(value).replace('.', ',') + ' %' : String(value);
+}
