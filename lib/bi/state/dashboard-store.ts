@@ -83,13 +83,14 @@ export const useDashboardStore = create<DashboardState>((set, get) => ({
 
       if (request !== selection) return;
       if (data.dashboard) {
-        const firstTabId = data.dashboard.tabs && data.dashboard.tabs.length > 0
-          ? data.dashboard.tabs[0].id
-          : null;
+        const tabs = data.dashboard.tabs ?? [];
+        const current = get();
+        const keepTab = current.activeDashboard?.id === data.dashboard.id &&
+          tabs.some((tab: { id: string }) => tab.id === current.activeTabId);
 
         set({
           activeDashboard: data.dashboard,
-          activeTabId: firstTabId,
+          activeTabId: keepTab ? current.activeTabId : tabs[0]?.id ?? null,
           crossFilters: {}, // Resetear filtros cruzados al cambiar de dashboard
           autoRefreshSeconds: data.dashboard.autoRefreshInterval || 0,
           isLoading: false,
@@ -98,7 +99,7 @@ export const useDashboardStore = create<DashboardState>((set, get) => ({
         set({ activeDashboard: null, error: data.message || 'Dashboard no encontrado', isLoading: false });
       }
     } catch (err: any) {
-      set({ error: err.message, isLoading: false });
+      if (request === selection) set({ error: err.message, isLoading: false });
     }
   },
 
