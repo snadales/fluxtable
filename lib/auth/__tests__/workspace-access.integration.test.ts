@@ -4,6 +4,7 @@ import { NextRequest } from 'next/server';
 import { eq } from 'drizzle-orm';
 import * as s from '@/db/schema';
 import { createTestDb } from './pglite-db';
+import * as catalog from '@/app/api/business/catalog/route';
 import * as members from '@/app/api/database/workspaces/[id]/members/route';
 import * as workspaces from '@/app/api/database/workspaces/route';
 import * as bases from '@/app/api/database/bases/route';
@@ -356,4 +357,12 @@ it('no expone el catálogo a cuentas externas ni operaciones administrativas a t
   expect((await snapshots.POST(req('escritura', 'POST', {}), target)).status).toBe(403);
   expect((await members.GET(req('escritura'), ctx({ id: a.ws.id }))).status).toBe(403);
   expect((await attachment.GET(req('escritura'), ctx({ id: b.file.id }))).status).toBe(404);
+});
+
+it('aplica el mismo ámbito al catálogo de negocio, incluso con filtro explícito', async () => {
+  const result = await catalog.GET(req('viewer'));
+  expect((await result.json()).map((ws: typeof a.ws) => ws.id)).toEqual([a.ws.id]);
+  const foreign = req('owner', 'GET', undefined, 'business/catalog?workspace_id=' + b.ws.id);
+  expect((await catalog.GET(foreign)).status).toBe(404);
+  expect((await catalog.GET(req('lectura'))).status).toBe(403);
 });

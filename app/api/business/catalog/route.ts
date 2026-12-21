@@ -1,43 +1,47 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db, schema } from '@/db';
-import { isNull, eq } from 'drizzle-orm';
+import { and, inArray, isNull } from 'drizzle-orm';
+import { workspaceScope } from '@/lib/auth/database-access';
 
 export async function GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url);
-    const workspaceId = searchParams.get('workspace_id');
+    const scope = await workspaceScope(request, 'viewer', searchParams.get('workspace_id') ?? undefined);
+    if (!scope.authenticated) return scope.response;
 
     // 1. Obtener Workspaces
     const allWorkspaces = await db
       .select()
       .from(schema.workspaces)
-      .where(isNull(schema.workspaces.deletedAt))
+      .where(and(isNull(schema.workspaces.deletedAt), inArray(schema.workspaces.id, scope.ids)))
       .orderBy(schema.workspaces.createdAt);
 
     // 2. Obtener Bases
     const allBases = await db
       .select()
       .from(schema.bases)
-      .where(isNull(schema.bases.deletedAt))
+      .where(and(isNull(schema.bases.deletedAt), inArray(schema.bases.workspaceId, scope.ids)))
       .orderBy(schema.bases.order, schema.bases.createdAt);
 
     // 3. Obtener Tablas
     const allTables = await db
       .select()
       .from(schema.tables)
-      .where(isNull(schema.tables.deletedAt))
+      .where(and(isNull(schema.tables.deletedAt), inArray(schema.tables.baseId, allBases.map(b => b.id))))
       .orderBy(schema.tables.order);
 
     // 4. Obtener Dashboards
     const allDashboards = await db
       .select()
       .from(schema.biDashboards)
+      .where(inArray(schema.biDashboards.workspaceId, scope.ids))
       .orderBy(schema.biDashboards.createdAt);
 
     // 5. Obtener Tarjetas BI (KPIs y Gráficos)
     const allCards = await db
       .select()
       .from(schema.biCards)
+      .where(inArray(schema.biCards.dashboardId, allDashboards.map(d => d.id)))
       .orderBy(schema.biCards.order);
 
     // Mapa de Dashboard a su código/nombre
@@ -46,17 +50,8 @@ export async function GET(request: NextRequest) {
       dashMap.set(d.id, { code: d.code, name: d.name, workspaceId: d.workspaceId });
     });
 
-    // Mapa de Tabla a Base
-    const tableIdToBaseId = new Map<string, string>();
-    const tableLegacyToBaseId = new Map<number, string>();
-    allTables.forEach((t) => {
-      tableIdToBaseId.set(t.id, t.baseId);
-      if (t.legacyId) tableLegacyToBaseId.set(t.legacyId, t.baseId);
-    });
-
     // Construir Catálogo agrupado por Workspace -> Base / Módulo de Negocio
     const result = allWorkspaces
-      .filter((w) => !workspaceId || w.id === workspaceId)
       .map((w) => {
         const wBases = allBases.filter((b) => b.workspaceId === w.id);
         const wDashboards = allDashboards.filter((d) => d.workspaceId === w.id);
@@ -84,7 +79,8 @@ export async function GET(request: NextRequest) {
 
             const dashInfo = c.dashboardId ? dashMap.get(c.dashboardId) : undefined;
 
-            if (isRelatedTable || (!targetTableId && dashInfo?.workspaceId === w.id && b.name.includes(c.name.slice(0, 4)))) {
+            if (dashInfo?.workspaceId !== w.id) return;
+            if (isRelatedTable || (!targetTableId && b.name.includes(c.name.slice(0, 4)))) {
               const cardItem = {
                 id: c.id,
                 code: c.code,
