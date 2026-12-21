@@ -33,7 +33,7 @@ async function dependencies(tx: Transaction, field: Field) {
   const computed = await tx.select({ tableId: fields.tableId, name: fields.name, options: fields.options }).from(fields)
     .where(and(inArray(fields.type, ['formula', 'lookup', 'rollup']), isNull(fields.deletedAt),
       or(eq(fields.tableId, field.tableId), sql`position(${field.id} in ${fields.options}::text) > 0`)));
-  const saved = await tx.select({ name: views.name, config: views.config }).from(views).where(eq(views.tableId, field.tableId));
+  const saved = await tx.select({ name: views.name, scope: views.scope, config: views.config }).from(views).where(eq(views.tableId, field.tableId));
   const blocked = new Set<string>();
   for (const other of computed) {
     if (other.tableId === field.tableId && referencesField(other.options, field)) blocked.add(other.name);
@@ -42,7 +42,7 @@ async function dependencies(tx: Transaction, field: Field) {
     }
   }
   for (const view of saved) {
-    if (referencesField(view.config.filters, field)) blocked.add('Vista «' + view.name + '»');
+    if (referencesField(view.config.filters, field)) blocked.add(view.scope === 'personal' ? 'Vista personal' : 'Vista «' + view.name + '»');
   }
   return [...blocked];
 }

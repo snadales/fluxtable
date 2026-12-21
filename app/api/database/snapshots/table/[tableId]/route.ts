@@ -63,7 +63,7 @@ export async function POST(req: NextRequest, context: RouteContext) {
     const tableViews = await db
       .select()
       .from(schema.views)
-      .where(eq(schema.views.tableId, tableId as any));
+      .where(and(eq(schema.views.tableId, tableId), eq(schema.views.scope, 'shared')));
 
     // 4. Obtener registros actuales
     const tableRecords = await db

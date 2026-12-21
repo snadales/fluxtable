@@ -539,3 +539,69 @@ it('sirve en línea solo imágenes permitidas y fuerza descarga para adjuntos an
     expect(response.headers.get('cache-control')).toBe('private, no-store');
   }
 });
+
+it('aísla vistas personales incluso de administradores y tokens y protege la compartida original', async () => {
+  const tableId = a.t.id;
+  const target = ctx({ tableId });
+  const config = { v: 1, filters: { op: 'and', conditions: [] }, sorts: [], hiddenFieldIds: ['coste'] };
+  const body = { name: 'Mis ventas', scope: 'personal', config };
+  const create = await views.POST(req('viewer', 'POST', body), target);
+  expect(create.status).toBe(201);
+  const mine = await create.json();
+  expect(mine).toMatchObject({ scope: 'personal', isDefault: false, editorName: 'viewer' });
+  const item = ctx({ tableId, viewId: mine.id });
+  const change = { name: 'Privada', updatedAt: mine.updatedAt };
+  expect((await views.POST(req('escritura', 'POST', body), target)).status).toBe(403);
+  for (const actor of ['editor', 'owner', 'superadmin', 'escritura']) {
+    const list = await views.GET(req(actor), target);
+    expect(await list.text()).not.toContain(mine.id);
+    expect((await viewRoute.PATCH(req(actor, 'PATCH', change), item)).status).toBe(404);
+    expect((await viewRoute.DELETE(req(actor, 'DELETE'), item)).status).toBe(404);
+  }
+  expect((await viewRoute.PATCH(req('viewer', 'PATCH', { ...change, isDefault: true }), item)).status).toBe(403);
+  expect((await viewRoute.PATCH(req('viewer', 'PATCH', change), item)).status).toBe(200);
+  expect((await viewRoute.DELETE(req('viewer', 'DELETE'), item)).status).toBe(204);
+});
+
+it('duplica, reordena y protege las versiones y la predeterminada en el servidor', async () => {
+  const { POST: duplicate } = await import('@/app/api/database/views/[viewId]/duplicate/route');
+  const { PATCH: reorder } = await import('@/app/api/database/views/reorder/route');
+  const [t] = await state.database!.db.insert(s.tables).values({ baseId: a.base.id, name: 'Pedidos' }).returning();
+  const tableId = t.id;
+  const target = ctx({ tableId });
+  const config = { v: 1, filters: { op: 'or', conditions: [
+    { id: 'a', fieldId: 'Monto', operator: 'greater', value: '20' },
+  ] }, sorts: [{ id: 'b', fieldId: 'Monto', direction: 'desc' }], hiddenFieldIds: ['Cliente'],
+    fieldOrder: ['Monto', 'Cliente'], fieldWidths: { Monto: 230 }, zebra: true, search: 'abril' };
+  const created = await views.POST(req('editor', 'POST', { name: 'Mes', config }), target);
+  expect(created.status).toBe(201);
+  const first = await created.json();
+  expect(first).toMatchObject({ config, scope: 'shared', isDefault: true, editorName: 'editor' });
+  const item = ctx({ tableId, viewId: first.id });
+  const source = ctx({ viewId: first.id });
+  const copy = { tableId, name: 'Copia' };
+  expect((await duplicate(req('viewer', 'POST', copy), source)).status).toBe(403);
+  const second = await (await duplicate(req('admin', 'POST', copy), source)).json();
+  expect(second).toMatchObject({ config, isDefault: false });
+  const order = { tableId, ids: [second.id, first.id] };
+  expect((await reorder(req('viewer', 'PATCH', order))).status).toBe(403);
+  expect((await reorder(req('editor', 'PATCH', { ...order, ids: [first.id, first.id] }))).status).toBe(409);
+  expect((await reorder(req('editor', 'PATCH', order))).status).toBe(204);
+  const list = async () => (await views.GET(req('viewer'), target)).json();
+  expect(await list()).toMatchObject([{ id: second.id }, { id: first.id }]);
+  const lock = req('editor', 'PATCH', { isLocked: true });
+  lock.headers.set('If-Match', '"' + first.updatedAt + '"');
+  const locked = await (await viewRoute.PATCH(lock, item)).json();
+  expect(locked.isLocked).toBe(true);
+  const patch = (changes: object) => viewRoute.PATCH(req('admin', 'PATCH', changes), item);
+  expect((await patch({ name: 'A' })).status).toBe(428);
+  expect((await patch({ updatedAt: first.updatedAt, name: 'A' })).status).toBe(409);
+  expect((await patch({ updatedAt: locked.updatedAt, name: 'B' })).status).toBe(423);
+  expect((await viewRoute.DELETE(req('editor', 'DELETE'), item)).status).toBe(423);
+  expect((await patch({ updatedAt: locked.updatedAt, isLocked: false })).status).toBe(200);
+  expect((await viewRoute.PATCH(req('editor', 'PATCH', { updatedAt: second.updatedAt, isDefault: true }),
+    ctx({ tableId, viewId: second.id }))).status).toBe(200);
+  expect(await list()).toMatchObject([{ isDefault: true }, { isDefault: false }]);
+  expect((await viewRoute.DELETE(req('editor', 'DELETE'), ctx({ tableId, viewId: second.id }))).status).toBe(204);
+  expect(await list()).toMatchObject([{ id: first.id, isDefault: true }]);
+});
