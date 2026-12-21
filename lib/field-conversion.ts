@@ -47,6 +47,12 @@ export function parseChileanNumber(value: string) {
 
 // null es una celda vacía. undefined indica que la conversión perdería información.
 export function convertValue(value: unknown, source: Definition, target: Definition): unknown {
+  // Un cambio de formato numérico no reescribe datos, incluidas cadenas de importaciones antiguas.
+  if (source.type === 'number' && target.type === 'number') {
+    if (target.options.format !== 'percent' || value == null || value === '') return value;
+    const n = typeof value === 'string' && value.trim() ? Number(value.replace(',', '.')) : value;
+    return typeof n === 'number' && n >= 0 && n <= 100 ? value : undefined;
+  }
   if (value == null || (typeof value === 'string' && value.trim() === '')) return null;
   if (typeof value === 'object') return undefined;
   const label = source.type === 'select' && Array.isArray(source.options.options)

@@ -8,6 +8,8 @@ const percent = { type: 'number', options: { format: 'percent' } } as const;
 
 it('mantiene la escala numérica al mostrar un porcentaje', () => {
   for (const n of [0, 0.45, 45, 100]) expect(convertValue(n, number, percent)).toBe(n);
+  for (const old of ['0.123', '45,5', '', null]) expect(convertValue(old, number, percent)).toBe(old);
+  expect(convertValue(101, number, percent)).toBeUndefined();
   expect(formatNumber(45, 'percent')).toBe('45 %');
   expect(formatNumber(0.45, 'percent')).toBe('0,45 %');
   expect(formatNumber(null, 'percent')).toBe('');

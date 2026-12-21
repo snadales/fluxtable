@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
-import { and, eq, inArray, isNull } from 'drizzle-orm';
+import { and, eq, inArray, isNull, or, sql } from 'drizzle-orm';
 import { NextRequest, NextResponse } from 'next/server';
 import { db, schema } from '@/db';
 import { authorizeTable, hasRole, isUuid } from './auth/database-access';
@@ -30,13 +30,14 @@ function error(message: string, status = 409) {
 }
 
 async function dependencies(tx: Transaction, field: Field) {
-  const computed = await tx.select().from(fields)
-    .where(and(inArray(fields.type, ['formula', 'lookup', 'rollup']), isNull(fields.deletedAt)));
-  const saved = await tx.select().from(views).where(eq(views.tableId, field.tableId));
+  const computed = await tx.select({ tableId: fields.tableId, name: fields.name, options: fields.options }).from(fields)
+    .where(and(inArray(fields.type, ['formula', 'lookup', 'rollup']), isNull(fields.deletedAt),
+      or(eq(fields.tableId, field.tableId), sql`position(${field.id} in ${fields.options}::text) > 0`)));
+  const saved = await tx.select({ name: views.name, config: views.config }).from(views).where(eq(views.tableId, field.tableId));
   const blocked = new Set<string>();
   for (const other of computed) {
     if (other.tableId === field.tableId && referencesField(other.options, field)) blocked.add(other.name);
-    if (other.tableId !== field.tableId && JSON.stringify(other.options).includes(field.id)) {
+    if (other.tableId !== field.tableId) {
       blocked.add('Campo relacionado en otra tabla');
     }
   }
@@ -53,6 +54,7 @@ async function readRows(tx: Transaction, tableId: string, lock: boolean) {
 }
 
 async function writeCells(tx: Transaction, access: Access, rows: Row[], cells: Cell[], restore: boolean) {
+  if (!cells.some(cell => !isDeepStrictEqual(cell.before, cell.after))) return;
   const byId = new Map(rows.map(row => [row.id, row]));
   const changes = [];
   for (const cell of cells) {
@@ -123,12 +125,13 @@ export async function convertColumn(req: NextRequest, fieldId: string, body: unk
       }
       const updatedAt = new Date();
       const data: Copy = { fields: [field], records: cells, conversion: { type, options, updatedAt: updatedAt.toISOString() } };
+      const [updated] = await tx.update(fields).set({ type, options, updatedAt }).where(eq(fields.id, field.id)).returning();
+      await writeCells(tx, access, rows, cells, false);
       const [copy] = await tx.insert(snapshots).values({
+        createdAt: new Date(),
         tableId: field.tableId, name: 'Conversión de ' + field.name, data,
         createdById: access.actor.actorType === 'user' ? access.actor.actorId : null,
       }).returning({ id: snapshots.id });
-      const [updated] = await tx.update(fields).set({ type, options, updatedAt }).where(eq(fields.id, field.id)).returning();
-      await writeCells(tx, access, rows, cells, false);
       return NextResponse.json({ ...(patch ? updated : { ...result, field: updated }), snapshotId: copy.id });
     });
   } catch (cause) {

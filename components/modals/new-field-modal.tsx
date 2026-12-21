@@ -331,7 +331,7 @@ export const NewFieldModal: React.FC<NewFieldModalProps> = ({
               {preview.samples.map(sample => (
                 <div key={sample.id} className="break-all">
                   {String(sample.before ?? '') || 'Vacío'} → {sample.after == null ? 'Vacío' :
-                    type === 'percent' ? formatNumber(Number(sample.after), 'percent') : String(sample.after)}
+                    type === 'percent' ? formatNumber(String(sample.after), 'percent') : String(sample.after)}
                 </div>
               ))}
               {preview.failed > 0 && (
