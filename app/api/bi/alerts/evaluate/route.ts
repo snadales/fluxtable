@@ -1,14 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { requireAuth } from '@/lib/auth/auth-guard';
+import { requireSuperadmin } from '@/lib/auth/auth-guard';
 import { db } from '@/db';
 import { biAlerts, biCards, biThresholds } from '@/db/schema';
 import { eq } from 'drizzle-orm';
 import { ThresholdChecker, ThresholdRule } from '@/lib/bi/alerts/threshold-checker';
 import { BiQueryBuilder } from '@/lib/bi/analytics/query-builder';
-import { sql } from 'drizzle-orm';
+import { bindQuery, localRelation, validQueryStructure } from '@/lib/bi/analytics/query-policy';
 
 export async function POST(req: NextRequest) {
-  const auth = await requireAuth(req);
+  const auth = await requireSuperadmin(req);
   if (!auth.authenticated) return auth.response;
 
   try {
@@ -24,7 +24,8 @@ export async function POST(req: NextRequest) {
         where: eq(biCards.id, alert.cardId),
       });
 
-      if (!card || !card.queryConfigJson?.tableOrView) continue;
+      if (!card || !validQueryStructure(card.queryConfigJson) ||
+          !localRelation(card.queryConfigJson.tableOrView)) continue;
 
       const thresholds = await db.query.biThresholds.findMany({
         where: eq(biThresholds.cardId, card.id),
@@ -35,7 +36,7 @@ export async function POST(req: NextRequest) {
       // Ejecutar consulta para obtener el valor más reciente
       try {
         const built = BiQueryBuilder.buildQuery(card.queryConfigJson as any);
-        const queryRes: any = await db.execute(sql.raw(built.sql));
+        const queryRes: any = await db.execute(bindQuery(built.sql, built.params));
         const rows = queryRes.rows || queryRes;
 
         if (rows && rows.length > 0) {

@@ -91,3 +91,19 @@ describe('BI Cache Manager', () => {
     expect(cached?.durationMs).toBe(15);
   });
 });
+
+describe('límites de consultas estructuradas', () => {
+  it('solo admite estructuras con identificadores y operadores válidos', async () => {
+    const { validQueryStructure, localRelation } = await import('../analytics/query-policy');
+    const base = { tableOrView: 'bi_views."tbl_ventas_12345678"' };
+    expect(validQueryStructure(base)).toBe(true);
+    for (const change of [
+      { tableOrView: 'ventas AS v' }, { metrics: [{ alias: 'con"comillas' }] },
+      { sort: [{ field: 'mes', direction: 'libre' }] },
+      { dimensions: [{ field: 'mes', dateTrunc: 'libre' }] },
+    ]) expect(validQueryStructure({ ...base, ...change })).toBe(false);
+    for (const internal of ['users', 'public."sessions"', 'webhooks', 'workspace_members', 'pg_catalog.pg_class']) {
+      expect(localRelation(internal)).toBeNull();
+    }
+  });
+});
