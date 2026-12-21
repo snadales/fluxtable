@@ -5,7 +5,7 @@ import { Badge } from '@/components/ui/badge';
 import { Rating } from '@/components/ui/rating';
 import { CellImageThumbs, extractImageUrls, isWebUrl } from '@/components/ui/image-preview';
 import { ProgressBar } from '@/components/ui/progress-bar';
-import { formatCurrency, formatDate } from '@/lib/formatters';
+import { formatCurrency, formatDate, formatNumber } from '@/lib/formatters';
 import { 
   ChevronDown, ChevronRight, Plus, Hash, Type, DollarSign, Calendar, Star, 
   BarChart2, CheckSquare, Filter, ArrowUp, ArrowDown, EyeOff, Edit3, Copy, 
@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 
 export interface ColumnDef {
+  fieldId?: string;
   id: string;
   name: string;
   type: 'text' | 'number' | 'currency' | 'date' | 'boolean' | 'select' | 'rating' | 'progress' | 'formula';
@@ -199,7 +200,7 @@ export const DataGrid: React.FC<DataGridProps> = ({
 
   const startEdit = (rowIdx: number, colIdx: number) => {
     const col = columns[colIdx];
-    if (!col || col.type === 'formula') return;
+    if (!onCellChange || !col || col.type === 'formula') return;
     const row = rows[rowIdx];
     if (!row) return;
     setSelectedCell({ rowIdx, colIdx });
@@ -219,6 +220,10 @@ export const DataGrid: React.FC<DataGridProps> = ({
       finalVal = editValue === '' ? null : Number(editValue);
     }
 
+    if (col.options?.format === 'percent' && finalVal != null && !(finalVal >= 0 && finalVal <= 100)) {
+      inputRef.current?.reportValidity();
+      return;
+    }
     onCellChange?.(row.id, col.id, finalVal);
     setEditingCell(null);
   };
@@ -346,6 +351,9 @@ export const DataGrid: React.FC<DataGridProps> = ({
         <input
           ref={inputRef}
           type={col.type === 'number' || col.type === 'currency' ? 'number' : 'text'}
+          min={col.options?.format === 'percent' ? 0 : undefined}
+          max={col.options?.format === 'percent' ? 100 : undefined}
+          step="any"
           value={editValue ?? ''}
           onChange={(e) => setEditValue(e.target.value)}
           onBlur={commitEdit}
@@ -359,6 +367,8 @@ export const DataGrid: React.FC<DataGridProps> = ({
     }
 
     switch (col.type) {
+      case 'number':
+        return <span className="font-mono">{formatNumber(rawValue, col.options?.format)}</span>;
       case 'currency': {
         const { formattedText, isNegative } = formatCurrency(rawValue, col.options);
         return (
@@ -380,6 +390,7 @@ export const DataGrid: React.FC<DataGridProps> = ({
         return (
           <Rating
             value={Number(rawValue)}
+            readOnly={!onCellChange}
             onChange={(val) => onCellChange?.(row.id, col.id, val)}
           />
         );
@@ -387,6 +398,7 @@ export const DataGrid: React.FC<DataGridProps> = ({
         return (
           <input
             type="checkbox"
+            disabled={!onCellChange}
             checked={Boolean(rawValue)}
             onChange={(e) => onCellChange?.(row.id, col.id, e.target.checked)}
             className="w-4 h-4 rounded text-accent focus:ring-accent"
@@ -571,7 +583,7 @@ export const DataGrid: React.FC<DataGridProps> = ({
 
                       <div className="h-px bg-line my-1" />
 
-                      <button
+                      {onEditColumn && col.fieldId && <button
                         type="button"
                         onClick={() => {
                           setActiveHeaderColId(null);
@@ -581,9 +593,9 @@ export const DataGrid: React.FC<DataGridProps> = ({
                       >
                         <Edit3 className="w-3.5 h-3.5 text-ink-2" />
                         <span>Editar campo</span>
-                      </button>
+                      </button>}
 
-                      <button
+                      {onDuplicateColumn && col.fieldId && <button
                         type="button"
                         onClick={() => {
                           setActiveHeaderColId(null);
@@ -593,9 +605,9 @@ export const DataGrid: React.FC<DataGridProps> = ({
                       >
                         <Copy className="w-3.5 h-3.5 text-ink-2" />
                         <span>Duplicar campo</span>
-                      </button>
+                      </button>}
 
-                      {!col.isPrimary && (
+                      {onDeleteColumn && col.fieldId && !col.isPrimary && (
                         <button
                           type="button"
                           onClick={() => {

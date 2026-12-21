@@ -45,7 +45,7 @@ import {
 import { Badge } from '@/components/ui/badge';
 import { ProgressBar } from '@/components/ui/progress-bar';
 import { Rating } from '@/components/ui/rating';
-import { formatCurrency, formatDate } from '@/lib/formatters';
+import { formatCurrency, formatDate, formatNumber } from '@/lib/formatters';
 
 const DEFAULT_COLUMNS: ColumnDef[] = [
   { id: 'Código Contenedor', name: 'Código Contenedor', type: 'text', width: 170, isPrimary: true },
@@ -220,6 +220,18 @@ export default function HomePage() {
   // Tablas dinámicas y tabla activa
   const [currentBaseId, setCurrentBaseId] = useState<string>('282');
   const [currentTableId, setCurrentTableId] = useState<string>('865');
+  const [tableAccess, setTableAccess] = useState<{ id: string; role: string | null }>();
+  const tableRole = tableAccess?.id === currentTableId ? tableAccess.role : null;
+  const canManage = tableRole === 'admin' || tableRole === 'owner';
+  const canEdit = canManage || tableRole === 'editor';
+  const [editingColumn, setEditingColumn] = useState<ColumnDef>();
+  const [conversion, setConversion] = useState<{ tableId: string; snapshotId: string }>();
+  useEffect(() => {
+    if (!conversion) return;
+    const timer = setTimeout(() => setConversion(undefined), 30000);
+    return () => clearTimeout(timer);
+  }, [conversion]);
+
   const applySavedView = useCallback((view: SavedGridView | null) => {
     setActiveView('grid');
     setActiveCustomViewName(view?.name ?? 'Todos los Servicios');
@@ -307,11 +319,13 @@ export default function HomePage() {
       let currentCols: ColumnDef[] = DEFAULT_COLUMNS;
       try {
         const fieldsRes = await fetch(`/api/database/fields/table/${targetId}`);
+        setTableAccess({ id: targetId, role: fieldsRes.ok ? fieldsRes.headers.get('X-Workspace-Role') : null });
         if (fieldsRes.ok) {
           const fData = await fieldsRes.json();
-          if (Array.isArray(fData) && fData.length > 0) {
+          if (Array.isArray(fData)) {
             currentCols = fData.map((f: any) => ({
               id: f.name,
+              fieldId: f.id,
               name: f.name,
               type: f.type,
               width: f.width || 170,
@@ -683,6 +697,7 @@ export default function HomePage() {
     const created = await res.json();
     const newCol: ColumnDef = {
       id: created.name,
+      fieldId: created.id,
       name: created.name,
       type: created.type,
       width: created.width || 160,
@@ -721,6 +736,7 @@ export default function HomePage() {
 
   // 2. Manejo de actualización de celdas con guardado asíncrono
   const handleCellChange = async (rowId: string, colId: string, newValue: any) => {
+    if (!canEdit) return;
     // Optimistic UI update
     setRows((prev) =>
       prev.map((r) => {
@@ -759,10 +775,13 @@ export default function HomePage() {
 
   // 3. Añadir nueva fila
   const handleAddRow = async () => {
+    if (!canEdit) return;
     setSyncStatus('saving');
     const newPayload: Record<string, any> = {};
     columns.forEach((c) => {
-      if (c.isPrimary) {
+      if (c.type === 'number' && c.options?.format === 'percent') {
+        newPayload[c.id] = null;
+      } else if (c.isPrimary) {
         newPayload[c.id] = `${c.name.toUpperCase().slice(0, 4)}-${Math.floor(100000 + Math.random() * 900000)}`;
       } else if (c.type === 'currency' || c.type === 'number') {
         newPayload[c.id] = 1000;
@@ -1177,9 +1196,9 @@ export default function HomePage() {
 
             {/* Base & Categoría con Icono, Color y Tags */}
             <div
-              onClick={() => setShowBaseSettingsModal(true)}
+              onClick={canManage ? () => setShowBaseSettingsModal(true) : undefined}
               className="flex items-center gap-2 px-2 py-1 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer transition-colors group font-semibold text-slate-900 dark:text-white"
-              title="Clic para editar metadatos, categoría, color e icono de la base"
+              title={canManage ? 'Editar metadatos, categoría, color e icono de la base' : undefined}
             >
               <div className={`p-1 rounded ${getThemeColor(metadata.baseColor).badge} flex items-center justify-center`}>
                 {renderIcon(metadata.baseIcon, 'w-3.5 h-3.5')}
@@ -1224,7 +1243,7 @@ export default function HomePage() {
           )}
 
           {/* Botón Papelera */}
-          <button
+          {canEdit && <button
             type="button"
             onClick={() => {
               loadTrash();
@@ -1234,7 +1253,7 @@ export default function HomePage() {
           >
             <Trash2 className="w-3.5 h-3.5 text-slate-500" />
             <span>Papelera</span>
-          </button>
+          </button>}
 
           {/* Menú de Usuario y Sesión (Print 1) */}
           <div className="relative">
@@ -1293,7 +1312,7 @@ export default function HomePage() {
                   </div>
                 )}
 
-                {isActive && (
+                {isActive && canManage && (
                   <button
                     type="button"
                     onClick={(e) => {
@@ -1318,7 +1337,7 @@ export default function HomePage() {
             </div>
             <button
               type="button"
-              onClick={() => setShowBaseSettingsModal(true)}
+              onClick={canManage ? () => setShowBaseSettingsModal(true) : undefined}
               className="p-0.5 text-slate-400 hover:text-slate-700 ml-1 rounded hover:bg-slate-200 dark:hover:bg-slate-700"
             >
               <Settings className="w-3 h-3" />
@@ -1327,14 +1346,14 @@ export default function HomePage() {
         )}
 
         {/* Botón "+ Nueva Tabla" */}
-        <button
+        {canManage && <button
           type="button"
           onClick={() => setShowNewTableModal(true)}
           className="flex items-center gap-1 px-2.5 py-1 text-xs text-slate-500 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-950/40 rounded-lg transition-colors border border-dashed border-slate-300 dark:border-slate-700 shrink-0"
         >
           <Plus className="w-3.5 h-3.5" />
           <span>Nueva Tabla</span>
-        </button>
+        </button>}
       </div>
 
       {/* Views & Controls Header */}
@@ -1396,7 +1415,7 @@ export default function HomePage() {
                   </button>
                 ))}
                 {savedGrid.status && <p role="status" className="px-3 py-2 text-red-600">{savedGrid.status}</p>}
-                {activeView === 'grid' && savedGrid.loaded && <SavedGridViewControls
+                {canEdit && activeView === 'grid' && savedGrid.loaded && <SavedGridViewControls
                   selected={savedGrid.selected}
                   config={{ filters, sorts, hiddenFieldIds }}
                   saving={savedGrid.saving}
@@ -1541,7 +1560,7 @@ export default function HomePage() {
           </div>
 
           {/* Botón "+ Columna" */}
-          <button
+          {canEdit && <button
             type="button"
             onClick={() => setShowNewFieldModal(true)}
             className="flex items-center gap-1 px-2.5 py-1 text-xs rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/80 shadow-2xs font-medium"
@@ -1549,7 +1568,7 @@ export default function HomePage() {
           >
             <Plus className="w-3.5 h-3.5 text-emerald-600" />
             <span>Columna</span>
-          </button>
+          </button>}
 
           {/* Popover Filtros */}
           <div className="relative">
@@ -1798,7 +1817,7 @@ export default function HomePage() {
           </button>
 
           {/* Botón Webhooks para n8n */}
-          <button
+          {canManage && <button
             type="button"
             onClick={() => setShowWebhooksModal(true)}
             className="flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/50 hover:bg-indigo-100 dark:hover:bg-indigo-900 border border-indigo-200 dark:border-indigo-800 rounded-md transition-colors shadow-2xs"
@@ -1806,10 +1825,10 @@ export default function HomePage() {
           >
             <Webhook className="w-3.5 h-3.5 text-indigo-500" />
             <span>Webhooks</span>
-          </button>
+          </button>}
 
           {/* Botón Snapshots de Tabla */}
-          <button
+          {canManage && <button
             type="button"
             onClick={() => setShowSnapshotsModal(true)}
             className="flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/50 hover:bg-emerald-100 dark:hover:bg-emerald-900 border border-emerald-200 dark:border-emerald-800 rounded-md transition-colors shadow-2xs"
@@ -1817,7 +1836,7 @@ export default function HomePage() {
           >
             <History className="w-3.5 h-3.5 text-emerald-500" />
             <span>Snapshots</span>
-          </button>
+          </button>}
 
           {/* Botón Comentarios de Tabla (Issue #28) */}
           <button
@@ -1837,14 +1856,14 @@ export default function HomePage() {
             <span>Comentarios</span>
           </button>
 
-          <button
+          {canEdit && <button
             type="button"
             onClick={handleAddRow}
             className="flex items-center gap-1.5 px-3 py-1 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-md transition-colors shadow-sm"
           >
             <Plus className="w-3.5 h-3.5" />
             <span>+ Nueva Fila</span>
-          </button>
+          </button>}
         </div>
       </div>
 
@@ -1866,9 +1885,9 @@ export default function HomePage() {
                   zebraStriping={zebraStriping}
                   rowHeight={rowHeight}
                   groupByColumnId={groupByColumnId}
-                  onCellChange={handleCellChange}
+                  onCellChange={canEdit ? handleCellChange : undefined}
                   onRowSelect={(row) => setSelectedRecord(row)}
-                  onAddRow={handleAddRow}
+                  onAddRow={canEdit ? handleAddRow : undefined}
                   onFilterByColumn={(colId) => {
                     setFilters((prev) => [
                       ...prev.filter((f) => f.fieldId !== colId),
@@ -1882,21 +1901,28 @@ export default function HomePage() {
                   onHideColumn={(colId) => {
                     setHiddenFieldIds((prev) => [...prev, colId]);
                   }}
-                  onEditColumn={() => {
+                  onEditColumn={canEdit ? (col) => {
+                    setEditingColumn(col);
                     setShowNewFieldModal(true);
-                  }}
-                  onDuplicateColumn={(col) => {
-                    const newCol: ColumnDef = {
-                      ...col,
-                      id: `${col.id}_copia_${Date.now()}`,
-                      name: `${col.name} (Copia)`,
-                      isPrimary: false,
-                    };
-                    setColumns((prev) => [...prev, newCol]);
-                  }}
-                  onDeleteColumn={(colId) => {
-                    setColumns((prev) => prev.filter((c) => c.id !== colId));
-                  }}
+                  } : undefined}
+                  onDuplicateColumn={canEdit ? async (col) => {
+                    try {
+                      await handleCreateField({ name: col.name + ' (Copia)', type: col.type, options: col.options, width: col.width });
+                    } catch {
+                      setSyncStatus('error');
+                    }
+                  } : undefined}
+                  onDeleteColumn={canManage ? async (colId) => {
+                    const col = columns.find(c => c.id === colId);
+                    if (!col?.fieldId || !confirm(`¿Eliminar el campo «${col.name}»?`)) return;
+                    try {
+                      const res = await fetch(`/api/database/fields/${col.fieldId}`, { method: 'DELETE' });
+                      if (res.ok) await loadData();
+                      else setSyncStatus('error');
+                    } catch {
+                      setSyncStatus('error');
+                    }
+                  } : undefined}
                 />
               </div>
             )}
@@ -1939,7 +1965,7 @@ export default function HomePage() {
                           {columnRows.map((r) => (
                             <div
                               key={r.id}
-                              draggable={true}
+                              draggable={canEdit}
                               onDragStart={(e) => {
                                 e.dataTransfer.setData('text/plain', r.id);
                                 e.dataTransfer.effectAllowed = 'move';
@@ -1998,7 +2024,7 @@ export default function HomePage() {
                   dateFieldId="Fecha Estimada Arribo"
                   titleFieldId="Código Contenedor"
                   onSelectRecord={(row) => setSelectedRecord(row)}
-                  onAddRecord={() => handleAddRow()}
+                  onAddRecord={canEdit ? () => handleAddRow() : undefined}
                 />
               </div>
             )}
@@ -2078,12 +2104,12 @@ export default function HomePage() {
                   })}
 
                   <div className="pt-2">
-                    <button
+                    {canEdit && <button
                       type="submit"
                       className="w-full py-2.5 px-4 bg-accent hover:bg-accent-strong text-white font-semibold rounded-xl shadow-sm transition-colors"
                     >
                       Guardar y Crear Registro
-                    </button>
+                    </button>}
                   </div>
                 </form>
               </div>
@@ -2231,14 +2257,14 @@ export default function HomePage() {
               >
                 <MessageSquare className="w-4 h-4" />
               </button>
-              <button
+              {canEdit && <button
                 type="button"
                 onClick={() => handleDeleteRow(selectedRecord.id)}
                 title="Mover a la papelera"
                 className="p-1 rounded-md text-red-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40"
               >
                 <Trash2 className="w-4 h-4" />
-              </button>
+              </button>}
               <button
                 type="button"
                 onClick={() => setSelectedRecord(null)}
@@ -2269,7 +2295,9 @@ export default function HomePage() {
                 if (c.name === 'content_hash' || c.name === 'variantes_json') return null;
 
                 let rendered: React.ReactNode = <span className="text-slate-700 dark:text-slate-200 break-words whitespace-pre-wrap">{String(val)}</span>;
-                if (c.type === 'currency') {
+                if (c.type === 'number') {
+                  rendered = <span className="font-mono">{formatNumber(val, c.options?.format)}</span>;
+                } else if (c.type === 'currency') {
                   const { formattedText } = formatCurrency(val, c.options);
                   rendered = <span className="font-mono font-semibold text-emerald-600 dark:text-emerald-400">{formattedText}</span>;
                 } else if (c.type === 'select') {
@@ -2308,6 +2336,7 @@ export default function HomePage() {
                 <span>Notas y Bitácora (Markdown)</span>
               </div>
               <textarea
+                readOnly={!canEdit}
                 rows={6}
                 value={selectedRecord.content || ''}
                 onChange={(e) => {
@@ -2355,14 +2384,14 @@ export default function HomePage() {
               </div>
 
               {/* Botón Ver Historial */}
-              <button
+              {canManage && <button
                 type="button"
                 onClick={() => setShowAuditDrawer(true)}
                 className="w-full mt-2 py-1.5 px-2 bg-blue-50 hover:bg-blue-100 text-[#1D5BD8] rounded-md font-semibold text-xs flex items-center justify-center gap-1.5 transition-colors border border-blue-200"
               >
                 <History className="w-3.5 h-3.5" />
                 <span>Ver Registro Forense Completo</span>
-              </button>
+              </button>}
             </div>
           </div>
         </div>
@@ -2534,12 +2563,37 @@ export default function HomePage() {
         onCreate={handleCreateTable}
       />
 
-      {/* Modal para Crear Nueva Columna */}
-      <NewFieldModal
-        isOpen={showNewFieldModal}
-        onClose={() => setShowNewFieldModal(false)}
+      {canEdit && showNewFieldModal && <NewFieldModal
+        isOpen
+        column={editingColumn}
+        onClose={() => {
+          setEditingColumn(undefined);
+          setShowNewFieldModal(false);
+        }}
         onCreate={handleCreateField}
-      />
+        onConverted={(snapshotId) => {
+          setConversion({ tableId: currentTableId, snapshotId });
+          void loadData();
+        }}
+      />}
+      {conversion?.tableId === currentTableId && (
+        <div role="status" className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 flex gap-4 rounded-xl bg-slate-900 p-4 text-sm text-white shadow-lg">
+          Columna convertida
+          <button type="button" aria-label="Deshacer conversión" className="underline" onClick={async () => {
+            try {
+              const res = await fetch(`/api/database/snapshots/${conversion.snapshotId}/restore`, { method: 'POST' });
+              if (!res.ok) throw new Error((await res.json()).error);
+              await loadData();
+            } catch (error) {
+              alert(error instanceof Error ? error.message : 'No se pudo deshacer la conversión');
+            } finally {
+              setConversion(undefined);
+            }
+          }}>Deshacer</button>
+          {canManage && <a className="underline" target="_blank" rel="noreferrer"
+            href={`/api/database/snapshots/${conversion.snapshotId}`}>Ver copia</a>}
+        </div>
+      )}
 
       {/* Menu desplegable de Usuario y Workspaces (Print 1) */}
       <WorkspaceUserMenu

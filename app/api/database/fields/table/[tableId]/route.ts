@@ -22,7 +22,7 @@ export async function GET(req: NextRequest, context: RouteContext) {
       .where(and(eq(schema.fields.tableId, tableId as any), isNull(schema.fields.deletedAt)))
       .orderBy(schema.fields.order);
 
-    return NextResponse.json(tableFields);
+    return NextResponse.json(tableFields, { headers: { 'X-Workspace-Role': access.role } });
   } catch (err: any) {
     console.error('Error listando campos:', err);
     return NextResponse.json({ error: 'Error interno del servidor' }, { status: 500 });
