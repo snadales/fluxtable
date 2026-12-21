@@ -14,13 +14,15 @@ export interface FilterCondition {
 interface FilterPopoverProps {
   columns: ColumnDef[];
   filters: FilterCondition[];
+  op: 'and' | 'or';
+  onOpChange: (op: 'and' | 'or') => void;
   onFiltersChange: (filters: FilterCondition[]) => void;
   onClose: () => void;
 }
 
 export const FilterPopover: React.FC<FilterPopoverProps> = ({
   columns,
-  filters,
+  filters, op, onOpChange,
   onFiltersChange,
   onClose,
 }) => {
@@ -59,6 +61,12 @@ export const FilterPopover: React.FC<FilterPopoverProps> = ({
         </button>
       </div>
 
+      {filters.length > 1 && <select aria-label="Combinar filtros" value={op}
+        className="rounded border border-line bg-surface p-1"
+        onChange={e => onOpChange(e.target.value === 'and' ? 'and' : 'or')}>
+        <option value="and">Cumplir todas las condiciones</option>
+        <option value="or">Cumplir al menos una condición</option>
+      </select>}
       {filters.length === 0 ? (
         <div className="py-4 text-center text-slate-400">
           No hay filtros activos. Añade uno para segmentar los datos.
@@ -68,7 +76,7 @@ export const FilterPopover: React.FC<FilterPopoverProps> = ({
           {filters.map((flt, idx) => (
             <div key={flt.id} className="flex items-center gap-1.5 bg-slate-50 dark:bg-slate-800/60 p-2 rounded-lg">
               <span className="text-[10px] font-mono text-slate-400 w-8 shrink-0">
-                {idx === 0 ? 'Donde' : 'Y'}
+                {idx === 0 ? 'Donde' : op === 'and' ? 'Y' : 'O'}
               </span>
 
               {/* Selector de Campo */}
@@ -91,6 +99,7 @@ export const FilterPopover: React.FC<FilterPopoverProps> = ({
                 className="py-1 px-2 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-white text-[11px]"
               >
                 <option value="contains">contiene</option>
+                <option value="not_contains">no contiene</option>
                 <option value="equal">es igual a</option>
                 <option value="not_equal">no es igual a</option>
                 <option value="greater">mayor que</option>

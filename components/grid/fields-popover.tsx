@@ -6,6 +6,8 @@ import { X, Eye, EyeOff, CheckSquare, Square } from 'lucide-react';
 
 interface FieldsPopoverProps {
   columns: ColumnDef[];
+  onMove: (index: number, offset: number) => void;
+  onResize: (id: string, width: number) => void;
   hiddenFieldIds: string[];
   onToggleHidden: (fieldId: string) => void;
   onShowAll: () => void;
@@ -14,14 +16,14 @@ interface FieldsPopoverProps {
 }
 
 export const FieldsPopover: React.FC<FieldsPopoverProps> = ({
-  columns,
+  columns, onMove, onResize,
   hiddenFieldIds,
   onToggleHidden,
   onShowAll,
   onHideAll,
   onClose,
 }) => {
-  const visibleCount = columns.length - hiddenFieldIds.length;
+  const visibleCount = columns.filter(c => !hiddenFieldIds.includes(c.id)).length;
 
   return (
     <div className="absolute top-full left-0 max-w-[90vw] overflow-auto max-h-[55vh] z-40 w-72 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-xl p-4 text-xs space-y-3">
@@ -45,39 +47,49 @@ export const FieldsPopover: React.FC<FieldsPopoverProps> = ({
 
       {/* Lista de columnas con toggles */}
       <div className="space-y-1 max-h-60 overflow-y-auto">
-        {columns.map((col) => {
+        {columns.map((col, index) => {
           const isHidden = hiddenFieldIds.includes(col.id);
           const isPrimary = col.isPrimary;
 
           return (
-            <div
-              key={col.id}
-              onClick={() => !isPrimary && onToggleHidden(col.id)}
-              className={`flex items-center justify-between p-2 rounded-lg cursor-pointer transition-colors ${
-                isHidden
-                  ? 'bg-slate-50 dark:bg-slate-800/30 text-slate-400'
-                  : 'hover:bg-slate-50 dark:hover:bg-slate-800/60 text-slate-700 dark:text-slate-200'
-              }`}
-            >
-              <div className="flex items-center gap-2">
-                {isHidden ? (
-                  <Square className="w-3.5 h-3.5 text-slate-300 dark:text-slate-600" />
-                ) : (
-                  <CheckSquare className="w-3.5 h-3.5 text-blue-600" />
-                )}
-                <span className="font-medium">{col.name}</span>
-                {isPrimary && (
-                  <span className="text-[9px] font-mono uppercase px-1 py-0.2 bg-slate-100 dark:bg-slate-800 text-slate-500 rounded">
-                    Clave
-                  </span>
-                )}
-              </div>
+            <div key={col.id}>
+              <button type="button" disabled={isPrimary && !isHidden} aria-pressed={!isHidden}
+                onClick={() => onToggleHidden(col.id)}
+                className={`flex w-full items-center justify-between p-2 rounded-lg cursor-pointer transition-colors ${
+                  isHidden
+                    ? 'bg-slate-50 dark:bg-slate-800/30 text-slate-400'
+                    : 'hover:bg-slate-50 dark:hover:bg-slate-800/60 text-slate-700 dark:text-slate-200'
+                }`}
+              >
+                <div className="flex items-center gap-2">
+                  {isHidden ? (
+                    <Square className="w-3.5 h-3.5 text-slate-300 dark:text-slate-600" />
+                  ) : (
+                    <CheckSquare className="w-3.5 h-3.5 text-blue-600" />
+                  )}
+                  <span className="font-medium">{col.name}</span>
+                  {isPrimary && (
+                    <span className="text-[9px] font-mono uppercase px-1 py-0.2 bg-slate-100 dark:bg-slate-800 text-slate-500 rounded">
+                      Clave
+                    </span>
+                  )}
+                </div>
 
-              {isHidden ? (
-                <EyeOff className="w-3 h-3 text-slate-400" />
-              ) : (
-                <Eye className="w-3 h-3 text-slate-400" />
-              )}
+                {isHidden ? (
+                  <EyeOff className="w-3 h-3 text-slate-400" />
+                ) : (
+                  <Eye className="w-3 h-3 text-slate-400" />
+                )}
+              </button>
+              <div className="flex items-center gap-2 px-2 pb-2">
+                <button disabled={index === 0} aria-label={'Mover ' + col.name + ' a la izquierda'}
+                  onClick={() => onMove(index, -1)}>←</button>
+                <button disabled={index === columns.length - 1} aria-label={'Mover ' + col.name + ' a la derecha'}
+                  onClick={() => onMove(index, 1)}>→</button>
+                <input type="range" min="40" max="1000" step="10" value={col.width} className="min-w-0 flex-1"
+                  aria-label={'Ancho de ' + col.name} onChange={e => onResize(col.id, Number(e.target.value))} />
+                <span>{col.width} px</span>
+              </div>
             </div>
           );
         })}
