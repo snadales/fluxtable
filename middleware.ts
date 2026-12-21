@@ -3,7 +3,7 @@ import { authenticateRequest, isPublicApiPath } from '@/lib/auth/auth-guard';
 import { getSessionConfig } from '@/lib/auth/session-config';
 import { isApiPathAllowedForShared, SHARED_GLOBAL_ROLE } from '@/lib/auth/dashboard-permissions';
 
-import { authorizeTable } from '@/lib/auth/database-access';
+import { tableAccess } from '@/lib/auth/database-access';
 import { actorOf, authorizeDashboard } from '@/lib/auth/dashboard-access';
 import { safeNext } from '@/lib/navigation';
 
@@ -52,7 +52,7 @@ export async function middleware(req: NextRequest) {
         return NextResponse.redirect(url);
       }
     } else if (table && (auth.user.role === SHARED_GLOBAL_ROLE ||
-      !(await authorizeTable(req, table[1], 'viewer')).authenticated)) return missing();
+      !(await tableAccess(auth.user, table[1], 'viewer')).authenticated)) return missing();
     return NextResponse.next();
   }
   if (pathname.startsWith('/t/') || pathname.startsWith('/d/')) return new NextResponse(null, { status: 404 });
