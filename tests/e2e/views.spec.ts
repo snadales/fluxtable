@@ -1,0 +1,101 @@
+import { expect, test } from '@playwright/test';
+
+for (const role of ['editor', 'viewer']) {
+  test('borrador, enlace y guardado explícito de ' + role, async ({ page, baseURL }) => {
+    const writes: string[] = [];
+    const table = { id: 'tabla', legacyId: 865, name: 'Pedidos' };
+    const updatedAt = '2026-11-20T10:00:00.000Z';
+    const original = { id: 'ventas', name: 'Ventas', isDefault: true, scope: 'shared', updatedAt,
+      config: { filters: [], sorts: [], hiddenFieldIds: [] } };
+    let views = [original];
+    await page.route('**/*', async route => {
+      const request = route.request();
+      const { pathname, origin } = new URL(request.url());
+      if (origin !== baseURL) return route.abort();
+      if (request.isNavigationRequest()) return route.continue({ url: baseURL + '/' });
+      if (!pathname.startsWith('/api/')) return route.continue();
+      if (pathname.startsWith('/api/database/views/') && request.method() !== 'GET') {
+        writes.push(request.method());
+        const body = request.postDataJSON();
+        if (request.method() === 'PATCH') {
+          expect(request.headers()['if-match']).toBe('"' + updatedAt + '"');
+          if (pathname.endsWith('/copia')) {
+            expect(body.config.search).toBe('María');
+            views[1] = { ...views[1], ...body, updatedAt: '2026-11-22T10:00:00.000Z' };
+            return route.fulfill({ json: views[1] });
+          }
+          views = [{ ...original, updatedAt: '2026-11-21T10:00:00.000Z' }];
+          return route.fulfill({ status: 409, json: {} });
+        }
+        expect(body.scope).toBe(role === 'editor' ? 'shared' : 'personal');
+        expect(body.config).toMatchObject({
+          v: 1, filters: { conditions: [{ fieldId: 'cliente', value: 'Mar' }] },
+          sorts: [{ fieldId: 'cliente' }], hiddenFieldIds: ['importe'], fieldOrder: ['importe', 'cliente'],
+        });
+        const saved = { ...body, id: 'copia', updatedAt };
+        views.push(saved);
+        return route.fulfill({ json: saved, status: 201 });
+      }
+      const data: Record<string, unknown> = {
+        '/api/v1/auth/me': { role: 'member', name: 'Prueba', email: 'usuario@example.test' },
+        '/api/database/tables': [table], '/api/database/tables/865': table,
+        '/api/database/views/table/865': views,
+        '/api/database/fields/table/865': [{ id: 'cliente', name: 'Cliente', type: 'text', isPrimary: true },
+          { id: 'importe', name: 'Importe', type: 'number' }],
+        '/api/database/rows/table/865': { results: [{ id: 'a', Cliente: 'María', Importe: 5 }, { id: 'b', Cliente: 'Luis', Importe: 4 }] },
+      };
+      return route.fulfill({ json: data[pathname] ?? [], headers: { 'X-Workspace-Role': role, 'X-View-User': role } });
+    });
+    await page.goto('/t/865');
+    await expect(page).toHaveURL(/\/v\/ventas$/);
+    await expect(page.getByText('Vista modificada')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Filtro', exact: true }).click();
+    await page.getByText('Añadir condición').click();
+    await page.getByPlaceholder('Valor...').fill('Mar');
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: 'Ordenar', exact: true }).click();
+    await page.getByText('Añadir ordenamiento').click();
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: 'Campos', exact: true }).click();
+    await page.getByLabel('Mover Importe a la izquierda').click();
+    await page.getByRole('button', { name: 'Ocultar todos' }).click();
+    await page.keyboard.press('Escape');
+    await expect(page.getByText('Vista modificada')).toBeVisible();
+    await page.goto('/t/865/v/ventas?q=Luis');
+    await expect(page.getByLabel('Buscar registros')).toHaveValue('Luis');
+    await expect(page.getByText('Cliente Mar ×')).toBeVisible();
+    await page.getByLabel('Buscar registros').fill('');
+    expect(writes).toEqual([]);
+    const save = page.getByRole('button', { name: 'Guardar', exact: true });
+    if (role === 'viewer') {
+      await expect(save).toHaveCount(0);
+      await expect(page.getByText('Guardar como nueva')).toHaveCount(0);
+    } else {
+      await save.click();
+      await expect(page.getByText('Otra persona cambió esta vista')).toBeVisible();
+      await page.getByText('Ver cambios').click();
+      await expect(page.getByText(/Versión guardada/)).toBeVisible();
+    }
+    page.once('dialog', dialog => dialog.accept('Mi filtro'));
+    await page.getByText(role === 'viewer' ? 'Guardar como personal' : 'Guardar como nueva').click();
+    await expect(page).toHaveURL(/\/v\/copia$/);
+    await page.reload();
+    await expect(page.getByText('Mi filtro', { exact: true })).toBeVisible();
+    await expect(page.getByText('Vista modificada')).toHaveCount(0);
+    await expect(page.getByText('Cliente Mar ×')).toBeVisible();
+    await expect(page.getByText('Luis', { exact: true })).toHaveCount(0);
+    expect(writes).toEqual(role === 'viewer' ? ['POST'] : ['PATCH', 'POST']);
+    await page.getByLabel('Buscar registros').fill('María');
+    await save.click();
+    await expect(page.getByText('Vista modificada')).toHaveCount(0);
+    await expect(page).toHaveURL(/\/v\/copia$/);
+    await page.getByLabel('Buscar registros').fill('Cambio local');
+    await page.getByRole('button', { name: 'Descartar', exact: true }).click();
+    await expect(page.getByLabel('Buscar registros')).toHaveValue('María');
+    await expect.poll(() => page.evaluate(() => localStorage.getItem('view:copia:draft'))).toBeNull();
+    views = [original];
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await expect(page).toHaveURL(/\/v\/ventas$/);
+    await expect(page.getByText(/Vista no disponible/)).toBeVisible();
+  });
+}
