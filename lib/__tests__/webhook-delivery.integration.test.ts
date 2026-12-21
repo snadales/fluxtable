@@ -80,3 +80,17 @@ describe('cola de entrega de webhooks', () => {
     expect(dead.rows).toEqual([{ failures: 4, last_error: 'HTTP_503' }]);
   });
 });
+
+it('vuelve a comprobar el destino de un webhook ya guardado al enviarlo', async () => {
+  const database = drizzle(postgres.db!, { schema });
+  const tableId = randomUUID();
+  vi.stubEnv('FLUXTABLE_WEBHOOK_HOSTS', '');
+  const send = vi.fn();
+  vi.stubGlobal('fetch', send);
+  await database.insert(schema.webhooks).values({
+    id: randomUUID(), tableId, name: 'Retirado', url: 'https://retirado.invalid/', events: ['rows.created'],
+  });
+  await triggerTableWebhooks(tableId, 'rows.created', [{ id: 'fila' }]);
+  await drainWebhookQueue();
+  expect(send).not.toHaveBeenCalled();
+});

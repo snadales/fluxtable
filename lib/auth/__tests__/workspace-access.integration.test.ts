@@ -521,3 +521,21 @@ it('revierte datos, tipo y copia si falla el registro de eventos dentro de la tr
   expect(await columns()).toMatchObject([{ id: f.id, type: 'text' }]);
   expect(await copies()).toHaveLength(0);
 });
+
+it('sirve en línea solo imágenes permitidas y fuerza descarga para adjuntos antiguos no reconocidos', async () => {
+  const db = state.database!.db;
+  for (const [filename, content, mime, disposition] of [
+    ['imagen.gif', 'GIF89a', 'image/gif', 'inline'],
+    ['documento.pdf', '%PDF-1.4', 'application/pdf', 'attachment'],
+    ['vector.svg', '<svg/>', 'application/octet-stream', 'attachment'],
+    ['falso.jpg', '<html>', 'application/octet-stream', 'attachment'],
+  ]) {
+    const [file] = await db.insert(s.recordAttachments).values({ ...a.file, id: randomUUID(), filename }).returning();
+    vi.mocked(defaultStorage.read).mockResolvedValueOnce(Buffer.from(content));
+    const response = await attachment.GET(req('viewer'), ctx({ id: file.id }));
+    expect(response.headers.get('content-type')).toBe(mime);
+    expect(response.headers.get('content-disposition')?.split(';')[0]).toBe(disposition);
+    expect(response.headers.get('x-content-type-options')).toBe('nosniff');
+    expect(response.headers.get('cache-control')).toBe('private, no-store');
+  }
+});
