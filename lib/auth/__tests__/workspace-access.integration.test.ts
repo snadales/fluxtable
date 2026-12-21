@@ -366,3 +366,27 @@ it('aplica el mismo ámbito al catálogo de negocio, incluso con filtro explíci
   expect((await catalog.GET(foreign)).status).toBe(404);
   expect((await catalog.GET(req('lectura'))).status).toBe(403);
 });
+
+it('firma y renueva adjuntos sin omitir la sesión, la pertenencia ni el vencimiento', async () => {
+  const result = await upload.POST(req('editor', 'POST', form()));
+  const { id, url } = await result.json();
+  const target = ctx({ id });
+  const read = (who: string, path: string, file = id) =>
+    attachment.GET(req(who, 'GET', undefined, path.slice(5)), ctx({ id: file }));
+  expect(url).toContain('signature=');
+  expect((await read('viewer', url)).status).toBe(200);
+  expect((await read('externo', url)).status).toBe(404);
+  expect((await read('anon', url)).status).toBe(401);
+  expect((await read('viewer', url, a.file.id)).status).toBe(404);
+  expect((await read('viewer', url + '0')).status).toBe(404);
+  expect((await attachment.POST(req('externo', 'POST'), target)).status).toBe(404);
+  const renewed = await attachment.POST(req('viewer', 'POST'), target);
+  expect((await renewed.json()).url).toContain('signature=');
+  const now = Date.now();
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(now + 600000);
+  try {
+    expect((await read('viewer', url)).status).toBe(404);
+  } finally {
+    clock.mockRestore();
+  }
+});

@@ -1,3 +1,4 @@
+import { signedAttachmentUrl } from '@/lib/storage/attachment-url';
 import { NextRequest, NextResponse } from 'next/server';
 import { defaultStorage } from '@/lib/storage';
 import { attachmentType } from '@/lib/storage/attachment-type';
@@ -39,8 +40,8 @@ export async function POST(req: NextRequest) {
       .values({ recordId, fieldId, storagePath, ...metadata })
       .returning({ id: schema.recordAttachments.id });
     return NextResponse.json({
-      id: created.id, ...metadata, url: `/api/v1/attachments/${created.id}`,
-    }, { status: 201 });
+      id: created.id, ...metadata, url: signedAttachmentUrl({ id: created.id, recordId, fieldId }),
+    }, { status: 201, headers: { 'Cache-Control': 'private, no-store' } });
   } catch {
     return NextResponse.json({ error: 'UPLOAD_FAILED', message: 'Error al guardar el archivo' }, { status: 500 });
   }
