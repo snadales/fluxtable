@@ -33,3 +33,7 @@ data/uploads/
 backups/
 *.dump
 
+
+# Artefactos de Playwright
+/test-results/
+/playwright-report/
