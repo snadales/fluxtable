@@ -26,3 +26,17 @@ export async function PATCH(req: NextRequest, { params }: Context) {
   if (!saved) return NextResponse.json({ error: 'Vista no encontrada.' }, { status: 404 });
   return NextResponse.json(saved);
 }
+
+export async function DELETE(req: NextRequest, { params }: Context) {
+  const { tableId, viewId } = await params;
+  const access = await authorizeTable(req, tableId, 'editor');
+  if (!access.authenticated) return access.response;
+  if (!z.string().uuid().safeParse(viewId).success) {
+    return NextResponse.json({ error: 'Identificador de vista inválido.' }, { status: 400 });
+  }
+  const [deleted] = await db.delete(schema.views)
+    .where(and(eq(schema.views.id, viewId), eq(schema.views.tableId, access.tableId), eq(schema.views.type, 'grid')))
+    .returning({ id: schema.views.id });
+  if (!deleted) return NextResponse.json({ error: 'Vista no encontrada.' }, { status: 404 });
+  return new NextResponse(null, { status: 204 });
+}

@@ -21,6 +21,17 @@ type Hook = typeof schema.webhooks.$inferSelect;
 type Delivery = { id: string; webhook_id: string; payload: string; failures: number; lease_id: string };
 const retrySeconds = [5, 15, 45];
 
+export function allowedWebhookUrl(value: unknown) {
+  if (typeof value !== 'string') return false;
+  try {
+    const url = new URL(value);
+    const hosts = process.env.FLUXTABLE_WEBHOOK_HOSTS?.split(',').map(host => host.trim().toLowerCase());
+    return url.protocol === 'https:' && !url.username && !url.password && !!hosts?.includes(url.host);
+  } catch {
+    return false;
+  }
+}
+
 export function validWebhookSecretEnv(value: unknown) {
   return typeof value === 'string' && /^FLUXTABLE_WEBHOOK_SECRET_[A-Z0-9_]+$/.test(value);
 }
@@ -65,7 +76,9 @@ export async function triggerTableWebhooks(
 }
 
 async function send(hook: Hook, body: string, eventType: string, eventId: string) {
+  if (!allowedWebhookUrl(hook.url)) throw new Error('WEBHOOK_HOST_DENIED');
   const headers = new Headers(hook.headers);
+  headers.delete('host');
   headers.set('Content-Type', 'application/json');
   headers.set('User-Agent', 'FluxTable-Webhook/1.0');
   headers.set('X-BaserowLite-Event', eventType);

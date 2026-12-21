@@ -1,3 +1,4 @@
+import * as viewRoute from '@/app/api/database/views/table/[tableId]/[viewId]/route';
 import { createHash, randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
@@ -84,6 +85,7 @@ let a: Awaited<ReturnType<typeof seed>>;
 let b: typeof a;
 let ownerId: string;
 beforeAll(async () => {
+  vi.stubEnv('FLUXTABLE_WEBHOOK_HOSTS', 'endpoint.invalid');
   state.database = await createTestDb();
   const db = state.database.db;
   a = await seed('propio');
@@ -109,7 +111,7 @@ beforeAll(async () => {
         mode: name === 'lectura' ? 'read' : 'read_write' } });
   }
 }, 30000);
-afterAll(async () => { await state.database?.client.close(); });
+afterAll(async () => { vi.unstubAllEnvs(); await state.database?.client.close(); });
 
 it.each(roles)('%s cumple la matriz de miembros, catálogo, auditoría y papelera', async who => {
   const admin = who === 'admin' || who === 'owner';
@@ -389,4 +391,24 @@ it('firma y renueva adjuntos sin omitir la sesión, la pertenencia ni el vencimi
   } finally {
     clock.mockRestore();
   }
+});
+
+it('restringe la creación y edición de webhooks a destinos HTTPS aprobados', async () => {
+  const target = ctx({ tableId: a.t.id });
+  const ok = await hooks.POST(req('owner', 'POST', { name: 'Prueba', url: 'https://endpoint.invalid' }), target);
+  const webhook = ctx({ webhookId: (await ok.json()).id });
+  for (const url of ['https://endpoint.invalid.ejemplo', 'https://endpoint.invalid@localhost', 'http://endpoint.invalid',
+    'https://endpoint.invalid:8443', 'https://127.0.0.1']) {
+    expect((await hooks.POST(req('admin', 'POST', { name: 'Prueba', url }), target)).status).toBe(400);
+    expect((await hook.PATCH(req('admin', 'PATCH', { url }), webhook)).status).toBe(400);
+  }
+});
+
+it.each(roles)('%s solo puede cambiar y borrar vistas compartidas desde editor', async who => {
+  const [view] = await state.database!.db.insert(s.views).values({ name: who, tableId: a.t.id }).returning();
+  const target = ctx({ tableId: a.t.id, viewId: view.id });
+  const body = { name: 'Cambio', config: { filters: [], sorts: [], hiddenFieldIds: [] } };
+  expect((await viewRoute.PATCH(req(who, 'PATCH', body), target)).status).toBe(who === 'viewer' ? 403 : 200);
+  expect((await viewRoute.DELETE(req('externo', 'DELETE'), target)).status).toBe(404);
+  expect((await viewRoute.DELETE(req(who, 'DELETE'), target)).status).toBe(who === 'viewer' ? 403 : 204);
 });

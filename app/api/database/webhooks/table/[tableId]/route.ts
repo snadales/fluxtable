@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { db, schema } from '@/db';
 import { eq } from 'drizzle-orm';
 import { authorizeTable } from '@/lib/auth/database-access';
-import { validWebhookSecretEnv, webhookConfigResponse } from '@/lib/webhook-dispatcher';
+import { allowedWebhookUrl, validWebhookSecretEnv, webhookConfigResponse } from '@/lib/webhook-dispatcher';
 
 interface RouteContext {
   params: Promise<{ tableId: string }>;
@@ -40,6 +40,9 @@ export async function POST(req: NextRequest, context: RouteContext) {
     const { name, url, events, headers, requestType, secretEnv, watchFields } = body;
     if (secretEnv != null && access.actor.actorType !== 'user') {
       return NextResponse.json({ error: 'SIGNED_WEBHOOK_REQUIRES_USER' }, { status: 403 });
+    }
+    if (!allowedWebhookUrl(url)) {
+      return NextResponse.json({ error: 'WEBHOOK_HOST_DENIED', message: 'Destino HTTPS no autorizado' }, { status: 400 });
     }
     if ((secretEnv != null && !validWebhookSecretEnv(secretEnv)) ||
         (watchFields !== undefined && (!Array.isArray(watchFields) ||

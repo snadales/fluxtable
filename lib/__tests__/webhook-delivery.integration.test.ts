@@ -40,6 +40,7 @@ describe('cola de entrega de webhooks', () => {
     const tableId = randomUUID();
     const secret = 'firma-local-sintetica';
     const ref = 'FLUXTABLE_WEBHOOK_SECRET_TEST';
+    vi.stubEnv('FLUXTABLE_WEBHOOK_HOSTS', 'webhook.invalid');
     vi.stubEnv(ref, secret);
     const fetchMock = vi.fn(async () => new Response(null, { status: 503 }));
     vi.stubGlobal('fetch', fetchMock);
