@@ -9,9 +9,10 @@ import { CalendarView } from '@/components/calendar/calendar-view';
 import { FilterPopover, FilterCondition } from '@/components/grid/filter-popover';
 import { SortPopover, SortCondition } from '@/components/grid/sort-popover';
 import { FieldsPopover } from '@/components/grid/fields-popover';
-import { SavedGridViewControls } from '@/components/grid/saved-grid-view-controls';
+import { ViewActions } from '@/components/grid/view-actions';
 import { useSavedGridViews } from '@/components/grid/use-saved-grid-views';
-import type { SavedGridView } from '@/lib/grid-view-config';
+import { mapViewFields, queryGrid } from '@/lib/grid-query';
+import { emptyConfig, type GridViewConfig, type SavedGridView } from '@/lib/grid-view-config';
 import { BaseSettingsModal, BaseMetadata } from '@/components/modals/base-settings-modal';
 import { ApiTokensModal } from '@/components/modals/api-tokens-modal';
 import { NewTableModal } from '@/components/modals/new-table-modal';
@@ -40,7 +41,7 @@ import { WorkspaceMembersModal } from '@/components/modals/workspace-members-mod
 import { 
   Database, Table as TableIcon, LayoutGrid, Kanban as KanbanIcon, 
   Calendar as CalendarIcon, FileText, Search, Download, Plus, Filter, ArrowUpDown, X, 
-  Clock, Trash2, RotateCcw, RefreshCw, CheckCircle2, AlertCircle, Eye, Rss, Copy, Check,
+  Trash2, RotateCcw, RefreshCw, CheckCircle2, AlertCircle, Eye, Rss, Copy, Check,
   Ship, Package, ShoppingCart, Briefcase, BarChart2, Globe, Settings,
   ChevronDown, Folder, Palette, LayoutDashboard,
   Webhook, History, Layers, MoreHorizontal, MessageSquare
@@ -89,7 +90,7 @@ export default function HomePage() {
   const [columns, setColumns] = useState<ColumnDef[]>(DEFAULT_COLUMNS);
   const [rows, setRows] = useState<RowData[]>([]);
   const [isLoading, setIsLoading] = useState(true);
-  const [activeView, setActiveView] = useState<'grid' | 'kanban' | 'calendar' | 'form' | 'gallery' | 'timeline'>('grid');
+  const [activeView, setActiveView] = useState<SavedGridView['type']>('grid');
   const [activeCustomViewName, setActiveCustomViewName] = useState<string>('Todos los Servicios');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedRecord, setSelectedRecord] = useState<RowData | null>(null);
@@ -245,14 +246,41 @@ export default function HomePage() {
     return () => clearTimeout(timer);
   }, [conversion]);
 
-  const applySavedView = useCallback((view: SavedGridView | null) => {
-    setActiveView('grid');
+  const [loadedTable, setLoadedTable] = useState('');
+  const [filterOp, setFilterOp] = useState<'and' | 'or'>('and');
+  const [fieldOrder, setFieldOrder] = useState<string[]>([]);
+  const [fieldWidths, setFieldWidths] = useState<Record<string, number>>({});
+  const [kanban, setKanban] = useState(emptyConfig.kanban);
+  const [calendar, setCalendar] = useState(emptyConfig.calendar);
+  const applySavedView = useCallback((view: SavedGridView | null, { type, config }: Pick<SavedGridView, 'type' | 'config'>) => {
+    setActiveView(type);
     setActiveCustomViewName(view?.name ?? 'Todos los Servicios');
-    setFilters(view?.config.filters ?? []);
-    setSorts(view?.config.sorts ?? []);
-    setHiddenFieldIds(view?.config.hiddenFieldIds ?? []);
+    setFilterOp(config.filters.op);
+    setFilters(config.filters.conditions);
+    setSorts(config.sorts);
+    setHiddenFieldIds(config.hiddenFieldIds);
+    setFieldOrder(config.fieldOrder);
+    setFieldWidths(config.fieldWidths);
+    setGroupByColumnId(config.groupByFieldId);
+    setRowHeight(config.rowHeight);
+    setZebraStriping(config.zebra);
+    setConditionalFormatting(config.conditionalFormatting.length > 0);
+    setSearchQuery(config.search ?? '');
+    setKanban(config.kanban);
+    setCalendar(config.calendar);
   }, []);
-  const savedGrid = useSavedGridViews(currentTableId, applySavedView);
+  const config: GridViewConfig = {
+    ...emptyConfig, filters: { op: filterOp, conditions: filters }, sorts, hiddenFieldIds,
+    fieldOrder, fieldWidths, groupByFieldId: groupByColumnId, rowHeight, zebra: zebraStriping,
+    conditionalFormatting: conditionalFormatting ? ['default'] : [], search: searchQuery || null, kanban, calendar,
+  };
+  const savedGrid = useSavedGridViews(loadedTable === currentTableId ? currentTableId : '', columns,
+    { config, type: activeView }, viewMode === 'database' && activeCustomViewName !== 'Operaciones & Recursos', applySavedView);
+  useEffect(() => {
+    toolbar.current?.querySelector('nav [aria-current]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [savedGrid.selected?.id]);
+  const stackField = kanban.stackFieldId ?? columns.find(c => c.type === 'select')?.id;
+  const dateField = calendar.dateFieldId ?? columns.find(c => c.type === 'date')?.id;
   const [tablesList, setTablesList] = useState<Array<{
     id: string;
     legacyId?: number | null;
@@ -324,12 +352,15 @@ export default function HomePage() {
   }, []);
 
   // Columnas visibles según selección del usuario
-  const visibleColumns = useMemo(() => {
-    return columns.filter((c) => !hiddenFieldIds.includes(c.id));
-  }, [columns, hiddenFieldIds]);
+  const orderedColumns = useMemo(() => {
+    const order = new Map(fieldOrder.map((id, index) => [id, index]));
+    return columns.map(c => Object.hasOwn(fieldWidths, c.id) ? { ...c, width: fieldWidths[c.id] } : c)
+      .sort((a, b) => (order.get(a.id) ?? order.size) - (order.get(b.id) ?? order.size));
+  }, [columns, fieldOrder, fieldWidths]);
+  const visibleColumns = useMemo(() => orderedColumns.filter(c => !hiddenFieldIds.includes(c.id)),
+    [orderedColumns, hiddenFieldIds]);
 
   // 1. Cargar datos reales y columnas dinámicas desde la API local
-  const [loadedTable, setLoadedTable] = useState('');
   const dataRequest = React.useRef(0);
   const loadData = useCallback(async (targetId: string = currentTableId) => {
     const request = ++dataRequest.current;
@@ -640,6 +671,7 @@ export default function HomePage() {
   }, []);
 
   const showOperations = useCallback(() => {
+    setActiveView('grid');
     setActiveCustomViewName('Operaciones & Recursos');
     const visible = ['Servicio', 'Host', 'Criticidad', 'Watchdog WF009', 'Recursos (RAM/CPU)', 'Estado', 'URL / Acceso'];
     setHiddenFieldIds(columns.filter(c => !visible.includes(c.name)).map(c => c.id));
@@ -654,19 +686,26 @@ export default function HomePage() {
       setPendingPath(null);
       return;
     }
+    const builtIn = ['grid', 'operations', 'calendar', 'kanban', 'form'].includes(id);
     const view = savedGrid.views.find(v => v.id === id);
-    savedGrid.select(view ?? null);
-    if (id === 'operations') showOperations();
+    const fallback = savedGrid.views.find(v => v.isDefault);
+    savedGrid.select(view ?? (builtIn ? null : fallback ?? null));
+    if (id === 'grid') setActiveView('grid');
+    else if (id === 'operations') showOperations();
     else if (id === 'calendar' || id === 'kanban' || id === 'form') setActiveView(id);
-    else if (!view && id !== 'grid') setNotice('Vista no disponible. Se abrió la cuadrícula.');
+    else if (!view && id && !builtIn) setNotice('Vista no disponible. Se abrió la vista predeterminada.');
     const override = readFilters(url.searchParams.get('f'));
     if (override === null) setNotice('Se ignoraron los filtros inválidos o de más de 2 KB.');
-    else if (override) setFilters(override);
-    setSearchQuery(url.searchParams.get('q') ?? '');
+    else if (override) {
+      const group = mapViewFields({ ...emptyConfig, filters: override }, columns).filters;
+      setFilterOp(group.op);
+      setFilters(group.conditions);
+    }
+    if (url.searchParams.has('q')) setSearchQuery(url.searchParams.get('q') ?? '');
     const rowId = url.searchParams.get('r');
     setSelectedRecord(rows.find(r => String(r.id) === rowId) ?? null);
     setPendingPath(null);
-  }, [pendingPath, savedGrid, isLoading, loadedTable, currentTableId, rows, showOperations]);
+  }, [pendingPath, savedGrid, isLoading, loadedTable, currentTableId, rows, showOperations, columns]);
 
   useEffect(() => {
     if (pendingPath || !initialized) return;
@@ -678,13 +717,14 @@ export default function HomePage() {
     } else if (viewMode === 'database') {
       if (!savedGrid.loaded) return;
       const view = savedGrid.selected?.id ?? (activeView === 'grid' && activeCustomViewName === 'Operaciones & Recursos' ? 'operations' : activeView);
-      const path = gridPath(currentTableId, view, selectedRecord?.id, searchQuery, filters, savedGrid.selected?.config.filters);
+      const path = gridPath(currentTableId, view, selectedRecord?.id, searchQuery, config.filters, savedGrid.selected?.config.filters,
+        savedGrid.selected?.config.search ?? '');
       const sameRecord = new URLSearchParams(location.search).get('r') === (selectedRecord?.id ?? null);
       navigate(path, replace || (location.pathname === path.split('?')[0] && sameRecord));
     } else navigate('/', replace);
     restoring.current = false;
   }, [initialized, pendingPath, viewMode, user.role, dashboardLoading, dashboard, dashboardTabId, savedGrid, currentTableId,
-    activeCustomViewName, activeView, selectedRecord, searchQuery, filters]);
+    activeCustomViewName, activeView, selectedRecord, searchQuery, config.filters]);
 
   const openCatalogTab = useCallback((base: any, defaultTab: 'indicators' | 'charts' | 'tables' | 'dashboards' = 'indicators') => {
     const tabId = `catalog-${base.id || base.name}`;
@@ -942,9 +982,9 @@ export default function HomePage() {
 
   // 6. Exportar a CSV con BOM compatible con Excel es-CL
   const handleExportCSV = () => {
-    const headers = columns.map((c) => `"${c.name.replace(/"/g, '""')}"`).join(';');
-    const lines = rows.map((r) =>
-      columns
+    const headers = visibleColumns.map((c) => `"${c.name.replace(/"/g, '""')}"`).join(';');
+    const lines = processedRows.map((r) =>
+      visibleColumns
         .map((c) => {
           const val = r.data[c.id];
           if (val === null || val === undefined) return '""';
@@ -967,83 +1007,9 @@ export default function HomePage() {
     URL.revokeObjectURL(url);
   };
 
-  // Procesamiento reactivo: Búsqueda + Filtros Avanzados + Ordenamientos
-  const processedRows = useMemo(() => {
-    let result = [...rows];
-
-    // 1. Búsqueda por texto libre
-    if (searchQuery.trim()) {
-      const q = searchQuery.toLowerCase();
-      result = result.filter((r) =>
-        Object.values(r.data).some((val) =>
-          String(val ?? '').toLowerCase().includes(q)
-        )
-      );
-    }
-
-    // 2. Filtros avanzados
-    if (filters.length > 0) {
-      const choicesByField = new Map(columns.filter((column) => column.type === 'select').map((column) => [
-        column.id, (column.options?.options ?? []) as Array<{ id: string; value: string }>,
-      ]));
-      result = result.filter((row) => {
-        return filters.every((flt) => {
-          const val = row.data[flt.fieldId];
-          const strVal = String(val ?? '').toLowerCase();
-          const targetVal = flt.value.toLowerCase();
-          const optionLabel = choicesByField.get(flt.fieldId)
-            ?.find((choice) => choice.id === val)?.value.toLowerCase();
-          const labels = optionLabel === undefined ? [strVal] : [strVal, optionLabel];
-
-          switch (flt.operator) {
-            case 'equal':
-              return labels.includes(targetVal);
-            case 'not_equal':
-              return !labels.includes(targetVal);
-            case 'contains':
-              return labels.some((label) => label.includes(targetVal));
-            case 'not_contains':
-              return labels.every((label) => !label.includes(targetVal));
-            case 'greater':
-              return Number(val) > Number(flt.value);
-            case 'less':
-              return Number(val) < Number(flt.value);
-            case 'empty':
-              return val === null || val === undefined || val === '';
-            case 'not_empty':
-              return val !== null && val !== undefined && val !== '';
-            default:
-              return true;
-          }
-        });
-      });
-    }
-
-    // 3. Ordenamientos multinivel
-    if (sorts.length > 0) {
-      result.sort((a, b) => {
-        for (const st of sorts) {
-          const valA = a.data[st.fieldId];
-          const valB = b.data[st.fieldId];
-          if (valA === valB) continue;
-          if (valA === null || valA === undefined) return 1;
-          if (valB === null || valB === undefined) return -1;
-
-          const numA = Number(valA);
-          const numB = Number(valB);
-          const isNum = !isNaN(numA) && !isNaN(numB) && typeof valA !== 'boolean';
-
-          const diff = isNum ? numA - numB : String(valA).localeCompare(String(valB));
-          if (diff !== 0) {
-            return st.direction === 'asc' ? diff : -diff;
-          }
-        }
-        return 0;
-      });
-    }
-
-    return result;
-  }, [rows, searchQuery, filters, sorts, columns]);
+  const processedRows = useMemo(() =>
+    queryGrid(rows, columns, { op: filterOp, conditions: filters }, sorts, searchQuery),
+  [rows, columns, filterOp, filters, sorts, searchQuery]);
 
   const renderIcon = (iconName: string, className: string = 'w-3.5 h-3.5') => {
     switch (iconName) {
@@ -1441,22 +1407,37 @@ export default function HomePage() {
       <div ref={toolbar} className="relative z-30 min-w-0 py-2 px-3 border-b border-line bg-surface text-ink flex flex-col gap-2 shrink-0 shadow-2xs [&>div>div>button]:min-h-11 [&>div>button]:min-h-11">
         {/* View Switcher Dropdown (Print 1 & Issue #26/#27/#47) */}
         <div className="flex items-center gap-1.5">
-          <div className="relative z-40">
-            <button
-              type="button"
-              onClick={() => {
-                setViewSearch('');
-                toggle('ViewPicker');
-              }}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 font-semibold text-xs text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors shadow-2xs"
-            >
-              {activeView === 'grid' && <LayoutGrid className="w-3.5 h-3.5 text-blue-600" />}
-              {activeView === 'kanban' && <KanbanIcon className="w-3.5 h-3.5 text-blue-600" />}
-              {activeView === 'calendar' && <CalendarIcon className="w-3.5 h-3.5 text-blue-600" />}
-              {activeView === 'form' && <FileText className="w-3.5 h-3.5 text-blue-600" />}
-              <span className="capitalize max-w-16 md:max-w-64 truncate">{activeView === 'grid' ? activeCustomViewName : activeView}</span>
-              <ChevronDown className="w-3 h-3 text-slate-400" />
-            </button>
+          <div className="relative z-40 min-w-0 md:flex-1">
+            <nav aria-label="Vistas guardadas" className="flex min-w-0 gap-1 overflow-x-auto">
+              {(savedGrid.selected ? savedGrid.views : [null, ...savedGrid.views]).map(view =>
+                view && view.id !== savedGrid.selected?.id ? (
+                  <button key={view.id} disabled={savedGrid.saving} onClick={() => { savedGrid.select(view); setPanel(null); }}
+                    className="hidden min-h-11 shrink-0 whitespace-nowrap rounded-lg px-3 text-xs hover:bg-surface-sunken md:block">
+                    {view.name}{view.scope === 'personal' && ' · Personal'}{view.isDefault && ' ★'}
+                  </button>
+                ) : (
+                  <button
+                    key={view?.id ?? 'base'}
+                    type="button"
+                    aria-current="page"
+                    aria-expanded={panel === 'ViewPicker'}
+                    disabled={savedGrid.saving}
+                    onClick={() => {
+                      setViewSearch('');
+                      toggle('ViewPicker');
+                    }}
+                    className="flex min-h-11 shrink-0 items-center gap-1.5 rounded-lg border border-accent bg-accent/5 px-3 text-xs font-semibold text-accent"
+                  >
+                    {activeView === 'grid' && <LayoutGrid className="w-3.5 h-3.5 text-blue-600" />}
+                    {activeView === 'kanban' && <KanbanIcon className="w-3.5 h-3.5 text-blue-600" />}
+                    {activeView === 'calendar' && <CalendarIcon className="w-3.5 h-3.5 text-blue-600" />}
+                    {activeView === 'form' && <FileText className="w-3.5 h-3.5 text-blue-600" />}
+                    <span className="max-w-16 md:max-w-64 truncate">{savedGrid.selected?.name ?? (activeView === 'grid' ? activeCustomViewName : { form: 'Formulario', calendar: 'Calendario', kanban: 'Kanban' }[activeView])}</span>
+                    <ChevronDown className="w-3 h-3 text-slate-400" />
+                  </button>
+                )
+              )}
+            </nav>
 
             {panel === 'ViewPicker' && (
               <div
@@ -1478,7 +1459,7 @@ export default function HomePage() {
                 </div>
 
                 <div className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                  Vistas Guardadas
+                  Vistas guardadas
                 </div>
 
                 {savedGrid.views.filter((view) => view.name.toLowerCase().includes(viewSearch.trim().toLowerCase())).map((view) => (
@@ -1491,18 +1472,11 @@ export default function HomePage() {
                       setPanel(null);
                     }}
                   >
-                    {view.name}
+                    {view.name}{view.scope === 'personal' && ' · Personal'}{view.isDefault && ' ★'}
                     {savedGrid.selected?.id === view.id && <Check className="h-4 w-4 text-accent" />}
                   </button>
                 ))}
-                {savedGrid.status && <p role="status" className="px-3 py-2 text-red-600">{savedGrid.status}</p>}
-                {canEdit && activeView === 'grid' && savedGrid.loaded && <SavedGridViewControls
-                  selected={savedGrid.selected}
-                  config={{ filters, sorts, hiddenFieldIds }}
-                  saving={savedGrid.saving}
-                  save={savedGrid.save}
-                  onSaved={() => setPanel(null)}
-                />}
+                <ViewActions grid={savedGrid} canEdit={canEdit} menu close={() => setPanel(null)} />
 
                 {/* Vista 1: Todos los Servicios */}
                 <button
@@ -1552,27 +1526,20 @@ export default function HomePage() {
                 <div className="h-px bg-slate-200 dark:bg-slate-800 my-1" />
 
                 <div className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                  Tipos de Vista
+                  Tipo de vista
                 </div>
 
                 {[
                   { id: 'grid', label: 'Cuadrícula', icon: LayoutGrid },
-                  { id: 'gallery', label: 'Galería', icon: LayoutDashboard },
                   { id: 'form', label: 'Formulario', icon: FileText },
                   { id: 'kanban', label: 'Kanban', icon: KanbanIcon },
                   { id: 'calendar', label: 'Calendario', icon: CalendarIcon },
-                  { id: 'timeline', label: 'Línea de tiempo', icon: Clock },
                 ].map((v) => (
                   <button
                     key={v.id}
                     type="button"
                     onClick={() => {
-                      if (v.id === 'grid' || v.id === 'kanban' || v.id === 'calendar' || v.id === 'form') {
-                        if (savedGrid.selected) savedGrid.select(null);
-                        setActiveView(v.id as any);
-                      } else {
-                        alert(`Vista ${v.label} seleccionada`);
-                      }
+                      setActiveView(v.id as SavedGridView['type']);
                       setPanel(null);
                     }}
                     className="w-full flex items-center justify-between px-3 py-1.5 hover:bg-surface-sunken transition-colors text-left text-ink"
@@ -1581,7 +1548,7 @@ export default function HomePage() {
                       <v.icon className="w-3.5 h-3.5 text-ink-3" />
                       <span>{v.label}</span>
                     </div>
-                    <Plus className="w-3 h-3 text-ink-3 hover:text-accent" />
+                    {activeView === v.id && <Check className="w-3 h-3 text-accent" />}
                   </button>
                 ))}
               </div>
@@ -1593,6 +1560,14 @@ export default function HomePage() {
               <Palette size={14} /> Vista
             </button>
             {panel === 'Vista' && <div className="absolute max-sm:-left-20 sm:right-0 top-full z-50 mt-1 w-60 space-y-3 rounded-xl border border-line bg-surface p-3 text-xs text-ink shadow-xl">
+                {(activeView === 'kanban' || activeView === 'calendar') && <label className="block">
+                  {activeView === 'kanban' ? 'Agrupar tarjetas por' : 'Campo de fecha'}
+                  <select className="block w-full bg-surface p-2" value={(activeView === 'kanban' ? stackField : dateField) ?? ''}
+                    onChange={e => activeView === 'kanban' ? setKanban({ stackFieldId: e.target.value }) : setCalendar({ dateFieldId: e.target.value })}>
+                    {columns.filter(c => c.type === (activeView === 'kanban' ? 'select' : 'date')).map(c =>
+                      <option key={c.id} value={c.id}>{c.name}</option>)}
+                  </select>
+                </label>}
                 <div className="text-[10px] font-bold text-ink-3 uppercase tracking-wider">
                   Colores de Fila
                 </div>
@@ -1643,7 +1618,7 @@ export default function HomePage() {
             onClick={async () => {
               try {
                 await navigator.clipboard.writeText(location.href);
-                setNotice(fitsLink(JSON.stringify(filters)) ? 'Enlace copiado. Requiere acceso a la tabla.' : 'Enlace copiado sin filtros de más de 2 KB.');
+                setNotice(fitsLink(JSON.stringify({ v: 1, ...config.filters })) ? 'Enlace copiado. Requiere acceso a la tabla.' : 'Enlace copiado sin filtros de más de 2 KB.');
               } catch { setNotice('Copia la dirección desde el navegador.'); }
             }}>Copiar enlace</button>
         </div>
@@ -1668,6 +1643,8 @@ export default function HomePage() {
               <FilterPopover
                 columns={columns}
                 filters={filters}
+                op={filterOp}
+                onOpChange={setFilterOp}
                 onFiltersChange={setFilters}
                 onClose={() => setPanel(null)}
               />
@@ -1769,11 +1746,17 @@ export default function HomePage() {
               }`}
             >
               <Eye className="w-3.5 h-3.5" />
-              <span className="max-xl:sr-only">Campos {hiddenFieldIds.length > 0 ? `(${columns.length - hiddenFieldIds.length}/${columns.length})` : ''}</span>
+              <span className="max-xl:sr-only">Campos {hiddenFieldIds.length > 0 ? `(${visibleColumns.length}/${columns.length})` : ''}</span>
             </button>
             {panel === 'Fields' && (
               <FieldsPopover
-                columns={columns}
+                columns={orderedColumns}
+                onMove={(index, offset) => {
+                  const ids = orderedColumns.map(c => c.id);
+                  ids.splice(index + offset, 0, ids.splice(index, 1)[0]);
+                  setFieldOrder(ids);
+                }}
+                onResize={(id, width) => setFieldWidths(prev => ({ ...prev, [id]: width }))}
                 hiddenFieldIds={hiddenFieldIds}
                 onToggleHidden={(id) =>
                   setHiddenFieldIds((prev) =>
@@ -1894,12 +1877,15 @@ export default function HomePage() {
         </div>
       </div>
 
+      <ViewActions key={savedGrid.selected?.id ?? 'grid'} grid={savedGrid} canEdit={canEdit} close={() => setPanel(null)} />
+      {savedGrid.status && <p role="status" className="px-4 py-2 text-sm text-ink">{savedGrid.status}</p>}
+      {filters.some(f => !columns.some(c => c.id === f.fieldId)) &&
+        <p role="status" className="bg-amber-50 p-2 text-xs text-amber-900">Filtro inválido. Se ignoraron los campos que ya no existen.</p>}
       {filters.length > 0 && <div className="flex shrink-0 items-center gap-2 overflow-x-auto whitespace-nowrap border-b border-line bg-surface px-4 py-2 text-xs">
         {filters.map(filter => <button key={filter.id} className="rounded-full bg-blue-50 px-3 py-1 text-blue-900"
           onClick={() => setFilters(filters.filter(f => f.id !== filter.id))}>
           {filter.fieldId} {filter.value} ×
         </button>)}
-        {canEdit && activeView === 'grid' && <button className="text-accent" onClick={() => setPanel('ViewPicker')}>Guardar como vista</button>}
         <button onClick={() => setFilters([])}>Limpiar</button>
       </div>}
       {notice && <button className="bg-amber-50 text-amber-900 text-sm p-2" onClick={() => setNotice('')}>{notice} · Cerrar</button>}
@@ -1967,9 +1953,9 @@ export default function HomePage() {
             {activeView === 'kanban' && (
               <div className="flex gap-4 overflow-x-auto pb-4 h-full select-none">
                 {columns
-                  .find((c) => c.id === 'Estado Embarque')
+                  .find((c) => c.id === stackField)
                   ?.options?.options?.map((opt: any) => {
-                    const columnRows = processedRows.filter((r) => r.data['Estado Embarque'] === opt.id);
+                    const columnRows = processedRows.filter((r) => stackField && r.data[stackField] === opt.id);
                     const totalFob = columnRows.reduce((acc, r) => acc + (Number(r.data['Inversión FOB']) || 0), 0);
 
                     return (
@@ -1983,7 +1969,7 @@ export default function HomePage() {
                           e.preventDefault();
                           const rowId = e.dataTransfer.getData('text/plain');
                           if (rowId) {
-                            handleCellChange(rowId, 'Estado Embarque', opt.id);
+                            if (stackField && canEdit) handleCellChange(rowId, stackField, opt.id);
                           }
                         }}
                         className="w-72 shrink-0 flex flex-col bg-surface border border-line rounded-2xl p-3 shadow-2xs"
@@ -2057,8 +2043,9 @@ export default function HomePage() {
               <div className="h-[calc(100vh-180px)]">
                 <CalendarView
                   rows={processedRows}
-                  dateFieldId="Fecha Estimada Arribo"
-                  titleFieldId="Código Contenedor"
+                  key={dateField}
+                  dateFieldId={dateField}
+                  titleFieldId={columns.find(c => c.isPrimary)?.id ?? columns[0]?.id}
                   onSelectRecord={(row) => setSelectedRecord(row)}
                   onAddRecord={canEdit ? () => handleAddRow() : undefined}
                 />
@@ -2151,118 +2138,6 @@ export default function HomePage() {
               </div>
             )}
 
-            {/* VISTA GALERÍA (Issue #27) */}
-            {activeView === 'gallery' && (
-              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 pb-6">
-                {processedRows.map((r) => {
-                  const stateOpt = columns
-                    .find((c) => c.id === 'Estado Embarque')
-                    ?.options?.options?.find((o: any) => o.id === r.data['Estado Embarque']);
-
-                  return (
-                    <div
-                      key={r.id}
-                      onClick={() => setSelectedRecord(r)}
-                      className="bg-surface border border-line rounded-2xl overflow-hidden shadow-2xs hover:shadow-md hover:border-accent transition-all cursor-pointer flex flex-col group"
-                    >
-                      {/* Portada de Tarjeta Galería */}
-                      <div className="h-28 bg-gradient-to-br from-accent/20 via-surface-sunken to-accent/5 p-4 flex flex-col justify-between border-b border-line">
-                        <div className="flex items-center justify-between">
-                          <span className="text-[10px] font-mono text-ink-3 font-bold bg-surface/80 px-2 py-0.5 rounded-full border border-line">
-                            #{r.order || 1}
-                          </span>
-                          {stateOpt && <Badge label={stateOpt.value} colorId={stateOpt.color} />}
-                        </div>
-                        <h4 className="font-mono font-bold text-sm text-ink group-hover:text-accent transition-colors">
-                          {r.data['Código Contenedor']}
-                        </h4>
-                      </div>
-
-                      {/* Atributos clave */}
-                      <div className="p-4 space-y-2.5 text-xs flex-1 flex flex-col justify-between">
-                        <div className="space-y-2">
-                          <div className="flex justify-between items-center text-ink-2">
-                            <span className="text-ink-3">FOB:</span>
-                            <span className="font-mono font-semibold text-ok">
-                              {formatCurrency(r.data['Inversión FOB'], { currencySymbol: 'US$', precision: 2 }).formattedText}
-                            </span>
-                          </div>
-
-                          <div className="flex justify-between items-center text-ink-2">
-                            <span className="text-ink-3">Arribo:</span>
-                            <span className="font-mono">{formatDate(r.data['Fecha Estimada Arribo'])}</span>
-                          </div>
-
-                          <div>
-                            <div className="flex justify-between text-[11px] text-ink-3 mb-1">
-                              <span>Avance:</span>
-                              <span>{r.data['Avance Logístico']}%</span>
-                            </div>
-                            <ProgressBar value={Number(r.data['Avance Logístico'])} showText={false} />
-                          </div>
-                        </div>
-
-                        <div className="pt-2 border-t border-line flex items-center justify-between">
-                          <Rating value={Number(r.data['Calificación Naviera'])} readOnly />
-                          <span className="text-[10px] text-ink-3 font-semibold group-hover:text-accent">
-                            Ver ficha →
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-
-            {/* VISTA LÍNEA DE TIEMPO / TIMELINE GANTT (Issue #27) */}
-            {activeView === 'timeline' && (
-              <div className="bg-surface border border-line rounded-2xl p-4 space-y-4 shadow-2xs overflow-x-auto">
-                <div className="flex items-center justify-between border-b border-line pb-3">
-                  <div className="flex items-center gap-2">
-                    <Clock className="w-4 h-4 text-accent" />
-                    <h3 className="font-bold text-sm text-ink">Cronograma Operativo y Arribos</h3>
-                  </div>
-                  <span className="text-xs text-ink-3 font-mono">
-                    {processedRows.length} embarques en curso
-                  </span>
-                </div>
-
-                <div className="space-y-3 min-w-[700px]">
-                  {processedRows.map((r) => {
-                    const progress = Number(r.data['Avance Logístico']) || 0;
-                    return (
-                      <div
-                        key={r.id}
-                        onClick={() => setSelectedRecord(r)}
-                        className="p-3 rounded-xl border border-line hover:border-accent hover:bg-surface-sunken/40 cursor-pointer transition-all space-y-1.5"
-                      >
-                        <div className="flex items-center justify-between text-xs">
-                          <span className="font-bold text-ink font-mono">
-                            {r.data['Código Contenedor']}
-                          </span>
-                          <span className="text-ink-3 font-mono text-[11px]">
-                            Arribo: {formatDate(r.data['Fecha Estimada Arribo'])}
-                          </span>
-                        </div>
-
-                        {/* Barra horizontal Gantt */}
-                        <div className="h-4 bg-surface-sunken rounded-full overflow-hidden relative border border-line">
-                          <div
-                            className="h-full bg-accent transition-all rounded-full flex items-center justify-end pr-2"
-                            style={{ width: `${Math.max(progress, 8)}%` }}
-                          >
-                            <span className="text-[9px] font-bold text-white font-mono leading-none">
-                              {progress}%
-                            </span>
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
           </>
         )}
       </main>

@@ -50,7 +50,7 @@ test('restaura vistas, búsquedas, registros y pestañas al navegar', async ({ p
   await expect(page.getByLabel('Buscar registros')).toHaveValue('María');
   await page.getByText('Ventas recientes', { exact: true }).click();
   await page.getByText('Todos los Servicios', { exact: true }).click();
-  await expect(page).toHaveURL(/\/t\/865\/v\/grid\?/);
+  await expect(page).toHaveURL(/\/t\/865\/v\/grid$/);
   await page.goBack();
   await expect(page.getByText('Ventas recientes', { exact: true })).toBeVisible();
   await page.keyboard.press('Control+k');
