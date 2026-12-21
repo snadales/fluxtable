@@ -2615,7 +2615,6 @@ export default function HomePage() {
         targetType={activeCommentTarget.type}
         targetId={activeCommentTarget.id}
         targetTitle={activeCommentTarget.title}
-        currentUser={{ name: user.name, email: user.email }}
       />
 
       {/* Drawer de Auditoría y Trazabilidad de Agentes (Issue #29) */}

@@ -24,10 +24,6 @@ interface CommentsDrawerProps {
   targetType: 'row' | 'table' | 'dashboard' | 'card';
   targetId: string;
   targetTitle: string;
-  currentUser?: {
-    name: string;
-    email: string;
-  };
 }
 
 export const CommentsDrawer: React.FC<CommentsDrawerProps> = ({
@@ -36,7 +32,6 @@ export const CommentsDrawer: React.FC<CommentsDrawerProps> = ({
   targetType,
   targetId,
   targetTitle,
-  currentUser = { name: 'Sebastián Nadales', email: 'snadales@gmail.com' },
 }) => {
   const [comments, setComments] = useState<CommentItem[]>([]);
   const [newCommentText, setNewCommentText] = useState('');
@@ -80,8 +75,6 @@ export const CommentsDrawer: React.FC<CommentsDrawerProps> = ({
         body: JSON.stringify({
           targetType,
           targetId,
-          authorName: currentUser.name,
-          authorEmail: currentUser.email,
           content: newCommentText.trim(),
         }),
       });
