@@ -1,0 +1,55 @@
+# Modelo de amenazas del rediseño UX (#64)
+
+Base revisada en `94c6d6d`, según la auditoría aprobada del 21 de diciembre de 2026. Este documento guía las fases 1–6.
+
+## Activos y límites de confianza
+
+- Registros, campos, vistas, adjuntos, copias de seguridad, auditoría y miembros de cada workspace.
+- Dashboards, consultas y fuentes BI locales y externas (Odoo, Voz, Pimcore).
+- Sesiones, tokens API, enlaces públicos y caché/borradores del navegador.
+- Cloudflare Access define el perímetro; la aplicación valida sesión o token y aplica permisos por recurso. Los datos que llegan del navegador, sus filtros, identificadores, cabeceras y configuraciones se consideran no confiables.
+- Los enlaces públicos cruzan el límite de autenticación. Cada enlace concede lectura de una proyección explícita de un recurso.
+
+## Autorización de workspace
+
+| Acción | owner | admin | editor | viewer |
+| --- | --- | --- | --- | --- |
+| Leer y exportar CSV | Sí | Sí | Sí | Sí |
+| Editar y borrar registros | Sí | Sí | Sí | — |
+| Crear y editar campos | Sí | Sí | Sí | — |
+| Borrar campos | Sí | Sí | — | — |
+| Gestionar vistas compartidas y publicar enlaces | Sí | Sí | Sí | — |
+| Webhooks | Sí | Sí | — | — |
+| Gestionar miembros | Sí | Sí, salvo owner | — | — |
+| Papelera | Sí | Sí | Su workspace | — |
+| Auditoría, crear/borrar tablas y snapshots | Sí | Sí | — | — |
+
+Los roles globales (`users.role`), de workspace (`workspace_members.role`) y de compartir dashboard (`dashboard_shares.role`) tienen ámbitos distintos. Las pruebas deben cubrir pertenencia al recurso y matriz de rol × acción, incluidos tokens API y usuarios invitados. Responder 404 para recursos ajenos, respetando los contratos de autenticación y autorización aprobados.
+
+## Inventario para la fase 1
+
+| Superficie (bajo `app/api/`) | Amenaza y control pendiente |
+| --- | --- |
+| `database/workspaces/[id]/members` | Escalada de privilegios y enumeración de correos; exigir administración del workspace y proteger owner. |
+| `database/workspaces`, `database/bases`, `database/tables` y `[tableId]` | Acceso transversal; acotar lectura y mutación por membresía y rol. |
+| `database/fields`, `database/rows`, `database/views`, `database/snapshots`, `database/webhooks` | Verificar todas las rutas por tabla, acciones destructivas y conversión en transacción; bloquear dependencias y probar restauración. Webhooks solo administración, con destinos permitidos para evitar SSRF. |
+| `v1/audit-logs`, `v1/trash` | Datos globales y restauraciones ajenas; filtrar y autorizar por workspace. |
+| `v1/attachments/[id]`, `v1/attachments/upload` | Lectura/subida ajena, enumeración y XSS; validar pertenencia, MIME real, descarga salvo raster, `private, no-store`. |
+| `comments`, `comments/[id]` | Suplantación del autor y edición/borrado ajenos; derivar identidad de la sesión y comprobar autoría/rol. |
+| `bi/query`, `admin/bi/sync-views`, `bi/alerts/evaluate` | Consultas arbitrarias y administración expuesta; verificar rol y origen de la configuración. |
+| `v1/calendar/ical` | Feed fuera del perímetro; prever enlaces revocables `kind=ical`. |
+
+## Amenazas de las fases siguientes
+
+| Amenaza | Control y prueba de aceptación |
+| --- | --- |
+| Redirección abierta y acceso directo por ID | Validar sesión en `/t` y `/d`; validar `next` relativo, rechazar `//` y URL externas; IDs ajenos producen 404. |
+| Vistas compartidas modificadas en paralelo | Guardado explícito, control de versión y 409; migrar config v0/v1 y conservar vistas existentes. |
+| Exposición por enlace público | `public_links` con token aleatorio ≥128 bits, hash SHA-256, revocación/expiración inmediata sin caché. Solo GET bajo `/api/public/*`; pruebas de token revocado, expirado, inválido y métodos de escritura. |
+| Exposición de campos ocultos, filtros o CSV | Proyección única del servidor para JSON, búsqueda y CSV; límites de filas y tasa, paridad de filtros. Advertir que las fórmulas pueden revelar campos ocultos. |
+| Filtración de adjuntos | URLs HMAC de hasta 10 minutos ligadas a registro y campo visible; HTML/SVG nunca inline; respetar opciones de enlace. |
+| Exposición BI externa | Cargar configuración por tarjeta desde el servidor, comprobar pertenencia al dashboard, prohibir `rawSql`; `local_baserow` por defecto y habilitación explícita por tarjeta para otras fuentes; parámetros permitidos y límites de filas. |
+| Fuga de tokens y rastreo | `X-Robots-Tag: noindex, nofollow`, `Referrer-Policy: no-referrer`, evitar tokens en logs, tasa por token. |
+| Caché PWA con datos privados | Solo shell estático en service worker; `/api/*` y `/p/*` siempre por red; al cerrar sesión limpiar Cache Storage y borradores; comprobar en iOS y iPadOS. |
+
+Antes de abrir enlaces, el dueño debe configurar Bypass de Cloudflare acotado a `/p/*`, `/api/public/*` y `/_next/*` y aprobar la lista blanca de fuentes BI públicas. Las pruebas de integración deben usar PGlite y las de navegador Playwright/axe. La fase 0 documenta los riesgos y prepara estas herramientas.
