@@ -9,7 +9,10 @@ import { readMigrationFiles } from 'drizzle-orm/migrator';
 import { fileURLToPath } from 'node:url';
 import * as schema from '@/db/schema';
 
-export async function createTestDb({ migrations = false } = {}) {
+export async function createTestDb({ migrations = false, beforeMigration }: {
+  migrations?: boolean;
+  beforeMigration?: (client: PGlite, index: number) => Promise<void>;
+} = {}) {
   const client = new PGlite();
   const db = drizzle(client, { schema });
   try {
@@ -18,7 +21,8 @@ export async function createTestDb({ migrations = false } = {}) {
         migrationsFolder: fileURLToPath(new URL('../../../db/migrations', import.meta.url)),
       });
       // Algunas migraciones históricas contienen varias sentencias por bloque.
-      for (const file of files) {
+      for (const [index, file] of files.entries()) {
+        await beforeMigration?.(client, index);
         for (const statement of file.sql) await client.exec(statement);
       }
     } else {

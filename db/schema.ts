@@ -1,5 +1,6 @@
+import { sql } from 'drizzle-orm';
 import { 
-  pgTable, uuid, text, timestamp, integer, boolean, jsonb, index, uniqueIndex 
+  pgTable, uuid, text, timestamp, integer, boolean, jsonb, index, check, uniqueIndex
 } from 'drizzle-orm/pg-core';
 
 // -----------------------------------------------------------------------------
@@ -192,14 +193,24 @@ export const views = pgTable('views', {
   id: uuid('id').defaultRandom().primaryKey(),
   tableId: uuid('table_id').references(() => tables.id, { onDelete: 'cascade' }).notNull(),
   name: text('name').notNull(),
-  type: text('type', { enum: ['grid', 'kanban', 'form', 'detail'] }).default('grid').notNull(),
+  type: text('type', { enum: ['grid', 'kanban', 'form', 'detail', 'calendar'] }).default('grid').notNull(),
   order: integer('order').default(0).notNull(),
   config: jsonb('config').$type<Record<string, any>>().default({}).notNull(),
+  scope: text('scope', { enum: ['shared', 'personal'] }).default('shared').notNull(),
+  ownerId: uuid('owner_id').references(() => users.id, { onDelete: 'cascade' }),
+  createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+  updatedBy: uuid('updated_by').references(() => users.id, { onDelete: 'set null' }),
+  isDefault: boolean('is_default').default(false).notNull(),
+  isLocked: boolean('is_locked').default(false).notNull(),
   isPublic: boolean('is_public').default(false).notNull(),
   publicToken: text('public_token'),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
-});
+}, (t) => [
+  uniqueIndex('views_default_per_table').on(t.tableId).where(sql`${t.isDefault}`),
+  check('views_scope_owner', sql`(${t.scope} = 'shared' AND ${t.ownerId} IS NULL)
+    OR (${t.scope} = 'personal' AND ${t.ownerId} IS NOT NULL AND NOT ${t.isDefault})`),
+]);
 
 // -----------------------------------------------------------------------------
 // 9. Registro de Auditoría Forense (Audit Logs)
