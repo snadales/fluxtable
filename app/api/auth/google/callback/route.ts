@@ -1,3 +1,4 @@
+import { safeNext } from '@/lib/navigation';
 import { NextRequest, NextResponse } from 'next/server';
 import crypto from 'crypto';
 import { db } from '@/db';
@@ -116,7 +117,8 @@ export async function GET(req: NextRequest) {
       expiresAt,
     });
 
-    const response = NextResponse.redirect(`${baseUrl}/`);
+    const response = NextResponse.redirect(new URL(safeNext(req.cookies.get('google_next')?.value), baseUrl));
+    response.cookies.delete('google_next');
     response.cookies.set(sessionConfig.cookieName, sessionToken, {
       httpOnly: true,
       secure: process.env.NODE_ENV === 'production',

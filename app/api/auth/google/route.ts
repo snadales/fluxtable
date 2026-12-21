@@ -1,3 +1,4 @@
+import { safeNext } from '@/lib/navigation';
 import { NextRequest, NextResponse } from 'next/server';
 import crypto from 'crypto';
 import { getBaseUrl } from '@/lib/brand-config';
@@ -38,5 +39,8 @@ export async function GET(req: NextRequest) {
     maxAge: 600, // 10 minutos
   });
 
+  response.cookies.set('google_next', safeNext(req.nextUrl.searchParams.get('next')), {
+    httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax', path: '/', maxAge: 600,
+  });
   return response;
 }

@@ -221,10 +221,10 @@ export function isApiPathAllowedForShared(pathname: string, method: string): boo
   return false;
 }
 
-/** Enlace directo para compartir: /?dashboard=<code>&tab=1 */
-export function buildDashboardLink(origin: string, code: string, tab = 1): string {
+import { dashboardPath } from '../navigation';
+export function buildDashboardLink(origin: string, id: string, tab = 1): string {
   const base = origin.replace(/\/+$/, '');
-  return `${base}/?dashboard=${encodeURIComponent(code)}&tab=${tab}`;
+  return base + dashboardPath(id, tab);
 }
 
 const FILTER_OPERATORS = ['eq', 'neq', 'in', 'nin', 'gt', 'gte', 'lt', 'lte', 'between', 'like'];

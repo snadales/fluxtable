@@ -94,7 +94,7 @@ export function DashboardView({ onNewCard, onNavigateToTable, onInspectKpi, curr
 
   const copyLink = async () => {
     try {
-      await navigator.clipboard.writeText(buildDashboardLink(window.location.origin, activeDashboard.code));
+      await navigator.clipboard.writeText(buildDashboardLink(window.location.origin, activeDashboard.id, Math.max(1, activeDashboard.tabs.findIndex((t: { id: string }) => t.id === activeTabId) + 1)));
       setLinkCopied(true);
       setTimeout(() => setLinkCopied(false), 2000);
     } catch {

@@ -1,5 +1,6 @@
 'use client';
 
+import { safeNext } from '@/lib/navigation';
 import React, { useState, useEffect, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
@@ -37,7 +38,7 @@ function LoginForm() {
 
   const handleGoogleLogin = () => {
     // Redirección directa al endpoint de Google OAuth
-    window.location.href = '/api/auth/google';
+    window.location.href = '/api/auth/google?next=' + encodeURIComponent(safeNext(searchParams.get('next')));
   };
 
   const handleLocalLogin = async (e: React.FormEvent) => {
@@ -59,7 +60,7 @@ function LoginForm() {
         return;
       }
 
-      window.location.href = '/';
+      window.location.href = safeNext(searchParams.get('next'));
     } catch {
       setErrorMessage('Error de conexión con el servidor');
       setIsLoading(false);

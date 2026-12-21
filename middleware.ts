@@ -3,6 +3,10 @@ import { authenticateRequest, isPublicApiPath } from '@/lib/auth/auth-guard';
 import { getSessionConfig } from '@/lib/auth/session-config';
 import { isApiPathAllowedForShared, SHARED_GLOBAL_ROLE } from '@/lib/auth/dashboard-permissions';
 
+import { authorizeTable } from '@/lib/auth/database-access';
+import { actorOf, authorizeDashboard } from '@/lib/auth/dashboard-access';
+import { safeNext } from '@/lib/navigation';
+
 interface RateLimitRecord {
   count: number;
   resetAt: number;
@@ -27,6 +31,31 @@ function cleanupRateLimitMap() {
 
 export async function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
+
+  const legacy = pathname === '/' && req.nextUrl.searchParams.get('dashboard');
+  const table = pathname.match(/^\/t\/([\w-]+)\/v\/[\w-]+$/);
+  const dashboard = legacy || pathname.match(/^\/d\/([\w-]+)$/)?.[1];
+  if (table || dashboard) {
+    const auth = await authenticateRequest(req);
+    if (!auth.authenticated || !auth.user || auth.user.isApiToken || auth.user.role === 'pending') {
+      const login = new URL('/login', req.url);
+      login.searchParams.set('next', safeNext(pathname + req.nextUrl.search));
+      return NextResponse.redirect(login);
+    }
+    const missing = () => new NextResponse('Recurso no disponible', { status: 404 });
+    if (dashboard) {
+      const access = await authorizeDashboard(actorOf(auth.user), dashboard, 'view');
+      if (!access.ok) return missing();
+      if (legacy || dashboard !== access.dashboard.id) {
+        const url = new URL('/d/' + access.dashboard.id, req.url);
+        url.searchParams.set('tab', req.nextUrl.searchParams.get('tab') || '1');
+        return NextResponse.redirect(url);
+      }
+    } else if (table && (auth.user.role === SHARED_GLOBAL_ROLE ||
+      !(await authorizeTable(req, table[1], 'viewer')).authenticated)) return missing();
+    return NextResponse.next();
+  }
+  if (pathname.startsWith('/t/') || pathname.startsWith('/d/')) return new NextResponse(null, { status: 404 });
 
   // Ignorar archivos estáticos, chunks de Next.js e imágenes de favicon
   if (
@@ -143,5 +172,5 @@ export async function middleware(req: NextRequest) {
 
 export const config = {
   runtime: 'nodejs',
-  matcher: ['/api/:path*'],
+  matcher: ['/api/:path*', '/', '/t/:path*', '/d/:path*'],
 };
