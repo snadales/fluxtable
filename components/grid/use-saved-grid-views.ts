@@ -51,7 +51,10 @@ export function useSavedGridViews(
         const saved = views.find((view) => view.id === savedId);
         if (saved) select(saved);
       } catch {
-        if (!request.signal.aborted) setStatus('No se pudieron cargar las vistas guardadas.');
+        if (!request.signal.aborted) {
+          setState({ tableId, views: [] });
+          setStatus('No se pudieron cargar las vistas guardadas.');
+        }
       }
     }
 

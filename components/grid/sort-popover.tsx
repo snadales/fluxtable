@@ -45,7 +45,7 @@ export const SortPopover: React.FC<SortPopoverProps> = ({
   };
 
   return (
-    <div className="absolute top-12 left-28 z-40 w-80 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-xl p-4 text-xs space-y-3">
+    <div className="absolute top-full left-0 max-w-[90vw] overflow-auto max-h-[55vh] z-40 w-80 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-xl p-4 text-xs space-y-3">
       <div className="flex items-center justify-between pb-2 border-b border-slate-100 dark:border-slate-800">
         <span className="font-semibold text-slate-800 dark:text-white">
           Orden de Filas ({sorts.length})

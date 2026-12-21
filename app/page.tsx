@@ -2,6 +2,7 @@
 
 import { dashboardPath, dashboardTab, navigate } from '@/lib/navigation';
 import { gridPath, readFilters, fitsLink } from '@/lib/grid-navigation';
+import { QuickNavigation } from '@/components/grid/quick-navigation';
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { DataGrid, ColumnDef, RowData } from '@/components/grid/data-grid';
 import { CalendarView } from '@/components/calendar/calendar-view';
@@ -97,12 +98,26 @@ export default function HomePage() {
   const [trashItems, setTrashItems] = useState<any[]>([]);
 
   // Filtros, Ordenamientos y Visibilidad de Campos
+  const toolbar = React.useRef<HTMLDivElement>(null);
+  const [panel, setPanel] = useState<string | null>(null);
+  const toggle = (name: string) => setPanel(current => current === name ? null : name);
+  useEffect(() => {
+    const closeOutside = (e: PointerEvent) => {
+      if (!toolbar.current?.contains(e.target as Node)) setPanel(null);
+    };
+    const escape = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setPanel(null);
+    };
+    document.addEventListener('pointerdown', closeOutside);
+    document.addEventListener('keydown', escape);
+    return () => {
+      document.removeEventListener('pointerdown', closeOutside);
+      document.removeEventListener('keydown', escape);
+    };
+  }, []);
   const [filters, setFilters] = useState<FilterCondition[]>([]);
-  const [showFilterPopover, setShowFilterPopover] = useState(false);
   const [sorts, setSorts] = useState<SortCondition[]>([]);
-  const [showSortPopover, setShowSortPopover] = useState(false);
   const [hiddenFieldIds, setHiddenFieldIds] = useState<string[]>([]);
-  const [showFieldsPopover, setShowFieldsPopover] = useState(false);
   const [showIcalModal, setShowIcalModal] = useState(false);
   const [conditionalFormatting, setConditionalFormatting] = useState(true);
   const [copiedIcal, setCopiedIcal] = useState(false);
@@ -111,10 +126,6 @@ export default function HomePage() {
   const [rowHeight, setRowHeight] = useState<'compact' | 'medium' | 'tall'>('medium');
   const [zebraStriping, setZebraStriping] = useState<boolean>(false);
   const [groupByColumnId, setGroupByColumnId] = useState<string | null>(null);
-  const [showGroupPopover, setShowGroupPopover] = useState(false);
-  const [showColorPopover, setShowColorPopover] = useState(false);
-  const [showRowHeightPopover, setShowRowHeightPopover] = useState(false);
-  const [showViewPickerPopover, setShowViewPickerPopover] = useState(false);
   const [viewSearch, setViewSearch] = useState('');
 
   // Estados de Comentarios Contextuales (Issue #28)
@@ -253,8 +264,10 @@ export default function HomePage() {
   }>>([]);
 
   // Cargar metadatos de tabla y usuario al iniciar
+  const metadataRequest = React.useRef(0);
   const loadMetadata = useCallback(async (targetId: string = currentTableId) => {
     try {
+      const request = ++metadataRequest.current;
       const [tableRes, userRes] = await Promise.all([
         fetch(`/api/database/tables/${targetId}`),
         fetch('/api/v1/auth/me'),
@@ -262,6 +275,9 @@ export default function HomePage() {
 
       if (tableRes.ok) {
         const json = await tableRes.json();
+        if (request !== metadataRequest.current) return;
+        if (json.base?.id) setCurrentBaseId(json.base.id);
+        if (json.name) setOpenTabs(tabs => tabs.map(tab => tab.id === `table-${targetId}` ? { ...tab, title: json.name } : tab));
         setMetadata((prev) => ({
           ...prev,
           baseName: json.base?.name || prev.baseName,
@@ -464,14 +480,16 @@ export default function HomePage() {
   };
 
   // Cambiar entre tablas
-  const handleSwitchTable = async (tableIdentifier: string) => {
+  const handleSwitchTable = useCallback((tableIdentifier: string) => {
     if (tableIdentifier === currentTableId) return;
+    setLoadedTable('');
+    setPanel(null);
     setCurrentTableId(tableIdentifier);
     setRows([]);
     setSearchQuery('');
     setSelectedRecord(null);
     setNotice('');
-  };
+  }, [currentTableId]);
 
   // Selección y Conmutación de Pestañas (Issue #33)
   const handleSelectTab = useCallback(async (tabId: string) => {
@@ -484,7 +502,7 @@ export default function HomePage() {
     } else if (targetTab.type === 'table') {
       const targetTableId = targetTab.params?.tableId;
       if (targetTableId && targetTableId !== currentTableId) {
-        await handleSwitchTable(targetTableId);
+        handleSwitchTable(targetTableId);
       }
       setViewMode('database');
     } else if (targetTab.type === 'dashboard') {
@@ -502,7 +520,7 @@ export default function HomePage() {
       }
       setViewMode('catalog');
     }
-  }, [openTabs, currentTableId]);
+  }, [openTabs, currentTableId, handleSwitchTable]);
 
   // Abrir tabla en pestaña
   const openTableTab = useCallback(async (tableIdentifier: string, nameHint?: string) => {
@@ -530,9 +548,9 @@ export default function HomePage() {
     });
 
     setActiveTabId(tabId);
-    await handleSwitchTable(tableIdentifier);
+    handleSwitchTable(tableIdentifier);
     setViewMode('database');
-  }, [tablesList, metadata.tableName, currentTableId]);
+  }, [tablesList, metadata.tableName, handleSwitchTable]);
 
   // Abrir dashboard en pestaña
   const openDashboardTab = useCallback(async (dashboardId?: string, codeHint?: string, nameHint?: string) => {
@@ -575,19 +593,23 @@ export default function HomePage() {
     });
 
     setActiveTabId(tabId);
-    await useDashboardStore.getState().selectDashboard(effectiveId);
     setViewMode('analytics');
+    await useDashboardStore.getState().selectDashboard(effectiveId);
   }, []);
 
   const [pendingPath, setPendingPath] = useState<string | null>(null);
   const [notice, setNotice] = useState('');
+  const dashboardLoading = useDashboardStore(s => s.isLoading);
   const dashboard = useDashboardStore(s => s.activeDashboard);
   const dashboardTabId = useDashboardStore(s => s.activeTabId);
   const [initialized, setInitialized] = useState(false);
+  const restoring = React.useRef(false);
   const restore = React.useRef(() => {});
   restore.current = () => {
+    restoring.current = true;
     const path = location.pathname + location.search;
     const parts = location.pathname.split('/');
+    setPanel(null);
     setNotice('');
     setSelectedRecord(null);
     if (parts[1] === 't') {
@@ -617,18 +639,21 @@ export default function HomePage() {
     return () => window.removeEventListener('popstate', read);
   }, []);
 
-  const showOperations = () => {
+  const showOperations = useCallback(() => {
     setActiveCustomViewName('Operaciones & Recursos');
     const visible = ['Servicio', 'Host', 'Criticidad', 'Watchdog WF009', 'Recursos (RAM/CPU)', 'Estado', 'URL / Acceso'];
     setHiddenFieldIds(columns.filter(c => !visible.includes(c.name)).map(c => c.id));
-  };
+  }, [columns]);
 
   // Una entrada del historial se aplica después de recibir tanto vistas como filas.
   useEffect(() => {
     if (!pendingPath?.startsWith('/t/') || !savedGrid.loaded || isLoading || loadedTable !== currentTableId) return;
     const url = new URL(pendingPath, location.origin);
     const [, , table, , id] = url.pathname.split('/');
-    if (table !== currentTableId) return;
+    if (table !== currentTableId) {
+      setPendingPath(null);
+      return;
+    }
     const view = savedGrid.views.find(v => v.id === id);
     savedGrid.select(view ?? null);
     if (id === 'operations') showOperations();
@@ -641,22 +666,24 @@ export default function HomePage() {
     const rowId = url.searchParams.get('r');
     setSelectedRecord(rows.find(r => String(r.id) === rowId) ?? null);
     setPendingPath(null);
-  }, [pendingPath, savedGrid, isLoading, loadedTable, currentTableId, rows, columns]);
+  }, [pendingPath, savedGrid, isLoading, loadedTable, currentTableId, rows, showOperations]);
 
   useEffect(() => {
     if (pendingPath || !initialized) return;
+    const replace = restoring.current;
     if (viewMode === 'analytics' || user.role === 'shared') {
-      if (!dashboard) return;
+      if (!dashboard || dashboardLoading) return;
       const index = dashboard.tabs?.findIndex((t: { id: string }) => t.id === dashboardTabId) ?? -1;
-      navigate(dashboardPath(dashboard.id, Math.max(1, index + 1)));
+      navigate(dashboardPath(dashboard.id, Math.max(1, index + 1)), replace);
     } else if (viewMode === 'database') {
       if (!savedGrid.loaded) return;
-      const view = savedGrid.selected?.id ?? (activeCustomViewName === 'Operaciones & Recursos' ? 'operations' : activeView);
+      const view = savedGrid.selected?.id ?? (activeView === 'grid' && activeCustomViewName === 'Operaciones & Recursos' ? 'operations' : activeView);
       const path = gridPath(currentTableId, view, selectedRecord?.id, searchQuery, filters, savedGrid.selected?.config.filters);
       const sameRecord = new URLSearchParams(location.search).get('r') === (selectedRecord?.id ?? null);
-      navigate(path, location.pathname === path.split('?')[0] && sameRecord);
-    } else navigate('/');
-  }, [initialized, pendingPath, viewMode, user.role, dashboard, dashboardTabId, savedGrid, currentTableId,
+      navigate(path, replace || (location.pathname === path.split('?')[0] && sameRecord));
+    } else navigate('/', replace);
+    restoring.current = false;
+  }, [initialized, pendingPath, viewMode, user.role, dashboardLoading, dashboard, dashboardTabId, savedGrid, currentTableId,
     activeCustomViewName, activeView, selectedRecord, searchQuery, filters]);
 
   const openCatalogTab = useCallback((base: any, defaultTab: 'indicators' | 'charts' | 'tables' | 'dashboards' = 'indicators') => {
@@ -726,7 +753,7 @@ export default function HomePage() {
 
     const created = await res.json();
     await loadTablesList();
-    await handleSwitchTable(created.id);
+    handleSwitchTable(created.id);
   };
 
   // Crear nueva columna
@@ -1050,6 +1077,7 @@ export default function HomePage() {
 
   return (
     <div className="flex flex-col h-screen overflow-hidden bg-slate-50 dark:bg-slate-950">
+      <QuickNavigation tables={tablesList} openTable={openTableTab} openDashboard={openDashboardTab} />
       {/* 0. Barra de Pestañas Global Multi-Documento (Issue #33) */}
       <DocumentTabBar
         tabs={openTabs}
@@ -1410,7 +1438,7 @@ export default function HomePage() {
       </div>
 
       {/* Views & Controls Header */}
-      <div className="relative z-30 py-2.5 px-4 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-wrap items-center justify-between gap-3 shrink-0 shadow-2xs">
+      <div ref={toolbar} className="relative z-30 min-w-0 py-2 px-3 border-b border-line bg-surface text-ink flex flex-col gap-2 shrink-0 shadow-2xs [&>div>div>button]:min-h-11 [&>div>button]:min-h-11">
         {/* View Switcher Dropdown (Print 1 & Issue #26/#27/#47) */}
         <div className="flex items-center gap-1.5">
           <div className="relative z-40">
@@ -1418,7 +1446,7 @@ export default function HomePage() {
               type="button"
               onClick={() => {
                 setViewSearch('');
-                setShowViewPickerPopover(!showViewPickerPopover);
+                toggle('ViewPicker');
               }}
               className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 font-semibold text-xs text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors shadow-2xs"
             >
@@ -1426,13 +1454,13 @@ export default function HomePage() {
               {activeView === 'kanban' && <KanbanIcon className="w-3.5 h-3.5 text-blue-600" />}
               {activeView === 'calendar' && <CalendarIcon className="w-3.5 h-3.5 text-blue-600" />}
               {activeView === 'form' && <FileText className="w-3.5 h-3.5 text-blue-600" />}
-              <span className="capitalize">{activeView === 'grid' ? activeCustomViewName : activeView}</span>
+              <span className="capitalize max-w-16 md:max-w-64 truncate">{activeView === 'grid' ? activeCustomViewName : activeView}</span>
               <ChevronDown className="w-3 h-3 text-slate-400" />
             </button>
 
-            {showViewPickerPopover && (
+            {panel === 'ViewPicker' && (
               <div
-                className="absolute left-0 top-full mt-1.5 w-64 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl py-2 z-50 text-xs backdrop-none"
+                className="absolute left-0 top-full mt-1.5 max-h-[60vh] overflow-y-auto w-64 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl py-2 z-50 text-xs backdrop-none"
                 onClick={(e) => e.stopPropagation()}
               >
                 <div className="px-3 pb-2">
@@ -1460,7 +1488,7 @@ export default function HomePage() {
                     className="flex w-full items-center justify-between px-3 py-2 text-left text-ink hover:bg-surface-sunken"
                     onClick={() => {
                       savedGrid.select(view);
-                      setShowViewPickerPopover(false);
+                      setPanel(null);
                     }}
                   >
                     {view.name}
@@ -1473,7 +1501,7 @@ export default function HomePage() {
                   config={{ filters, sorts, hiddenFieldIds }}
                   saving={savedGrid.saving}
                   save={savedGrid.save}
-                  onSaved={() => setShowViewPickerPopover(false)}
+                  onSaved={() => setPanel(null)}
                 />}
 
                 {/* Vista 1: Todos los Servicios */}
@@ -1481,7 +1509,7 @@ export default function HomePage() {
                   type="button"
                   onClick={() => {
                     savedGrid.select(null);
-                    setShowViewPickerPopover(false);
+                    setPanel(null);
                   }}
                   className={`w-full flex items-center justify-between px-3 py-2 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors text-left ${
                     !savedGrid.selected && activeCustomViewName === 'Todos los Servicios' && activeView === 'grid'
@@ -1504,7 +1532,7 @@ export default function HomePage() {
                   onClick={() => {
                     savedGrid.select(null);
                     showOperations();
-                    setShowViewPickerPopover(false);
+                    setPanel(null);
                   }}
                   className={`w-full flex items-center justify-between px-3 py-2 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors text-left ${
                     !savedGrid.selected && activeCustomViewName === 'Operaciones & Recursos' && activeView === 'grid'
@@ -1545,7 +1573,7 @@ export default function HomePage() {
                       } else {
                         alert(`Vista ${v.label} seleccionada`);
                       }
-                      setShowViewPickerPopover(false);
+                      setPanel(null);
                     }}
                     className="w-full flex items-center justify-between px-3 py-1.5 hover:bg-surface-sunken transition-colors text-left text-ink"
                   >
@@ -1560,205 +1588,11 @@ export default function HomePage() {
             )}
           </div>
 
-          <button
-            type="button"
-            className="p-1.5 rounded-xl border border-line text-ink-3 hover:text-ink hover:bg-surface-sunken transition-colors"
-            title="Opciones de vista"
-          >
-            <MoreHorizontal className="w-3.5 h-3.5" />
-          </button>
-        </div>
-
-        {/* Action Controls: Campos, Filtros, Orden, Colores, iCal, Búsqueda, Exportar, + Fila */}
-        <div className="flex flex-wrap items-center gap-2">
-          {/* Popover Ocultar/Mostrar Campos */}
           <div className="relative">
-            <button
-              type="button"
-              onClick={() => {
-                setShowFieldsPopover(!showFieldsPopover);
-                setShowFilterPopover(false);
-                setShowSortPopover(false);
-              }}
-              className={`flex items-center gap-1.5 px-2.5 py-1 text-xs rounded-md border transition-colors shadow-2xs ${
-                hiddenFieldIds.length > 0
-                  ? 'bg-blue-50 border-blue-200 text-blue-700 dark:bg-blue-950/60 dark:border-blue-800 dark:text-blue-300 font-semibold'
-                  : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-50'
-              }`}
-            >
-              <Eye className="w-3.5 h-3.5" />
-              <span>Campos {hiddenFieldIds.length > 0 ? `(${columns.length - hiddenFieldIds.length}/${columns.length})` : ''}</span>
+            <button className="flex items-center gap-2 rounded-lg border border-line px-3 py-2 text-xs" aria-expanded={panel === 'Vista'} onClick={() => toggle('Vista')}>
+              <Palette size={14} /> Vista
             </button>
-            {showFieldsPopover && (
-              <FieldsPopover
-                columns={columns}
-                hiddenFieldIds={hiddenFieldIds}
-                onToggleHidden={(id) =>
-                  setHiddenFieldIds((prev) =>
-                    prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
-                  )
-                }
-                onShowAll={() => setHiddenFieldIds([])}
-                onHideAll={() =>
-                  setHiddenFieldIds(columns.filter((c) => !c.isPrimary).map((c) => c.id))
-                }
-                onClose={() => setShowFieldsPopover(false)}
-              />
-            )}
-          </div>
-
-          {/* Botón "+ Columna" */}
-          {canEdit && <button
-            type="button"
-            onClick={() => setShowNewFieldModal(true)}
-            className="flex items-center gap-1 px-2.5 py-1 text-xs rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/80 shadow-2xs font-medium"
-            title="Agregar una nueva columna a la tabla"
-          >
-            <Plus className="w-3.5 h-3.5 text-emerald-600" />
-            <span>Columna</span>
-          </button>}
-
-          {/* Popover Filtros */}
-          <div className="relative">
-            <button
-              type="button"
-              onClick={() => {
-                setShowFilterPopover(!showFilterPopover);
-                setShowFieldsPopover(false);
-                setShowSortPopover(false);
-              }}
-              className={`flex items-center gap-1.5 px-2.5 py-1 text-xs rounded-md border transition-colors shadow-2xs ${
-                filters.length > 0
-                  ? 'bg-blue-50 border-blue-200 text-blue-700 dark:bg-blue-950/60 dark:border-blue-800 dark:text-blue-300 font-semibold'
-                  : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-50'
-              }`}
-            >
-              <Filter className="w-3.5 h-3.5" />
-              <span>Filtro {filters.length > 0 ? `(${filters.length})` : ''}</span>
-            </button>
-            {showFilterPopover && (
-              <FilterPopover
-                columns={columns}
-                filters={filters}
-                onFiltersChange={setFilters}
-                onClose={() => setShowFilterPopover(false)}
-              />
-            )}
-          </div>
-
-          {/* Popover Ordenamiento */}
-          <div className="relative">
-            <button
-              type="button"
-              onClick={() => {
-                setShowSortPopover(!showSortPopover);
-                setShowFilterPopover(false);
-                setShowFieldsPopover(false);
-              }}
-              className={`flex items-center gap-1.5 px-2.5 py-1 text-xs rounded-md border transition-colors shadow-2xs ${
-                sorts.length > 0
-                  ? 'bg-blue-50 border-blue-200 text-blue-700 dark:bg-blue-950/60 dark:border-blue-800 dark:text-blue-300 font-semibold'
-                  : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-50'
-              }`}
-            >
-              <ArrowUpDown className="w-3.5 h-3.5" />
-              <span>Ordenar {sorts.length > 0 ? `(${sorts.length})` : ''}</span>
-            </button>
-            {showSortPopover && (
-              <SortPopover
-                columns={columns}
-                sorts={sorts}
-                onSortsChange={setSorts}
-                onClose={() => setShowSortPopover(false)}
-              />
-            )}
-          </div>
-
-          {/* Popover Agrupar (Group By) - Issue #26 */}
-          <div className="relative">
-            <button
-              type="button"
-              onClick={() => {
-                setShowGroupPopover(!showGroupPopover);
-                setShowColorPopover(false);
-                setShowRowHeightPopover(false);
-                setShowFilterPopover(false);
-                setShowSortPopover(false);
-              }}
-              className={`flex items-center gap-1.5 px-2.5 py-1 text-xs rounded-md border transition-colors shadow-2xs ${
-                groupByColumnId
-                  ? 'bg-accent/10 border-accent/40 text-accent font-semibold'
-                  : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-50'
-              }`}
-            >
-              <Layers className="w-3.5 h-3.5" />
-              <span>Agrupar {groupByColumnId ? `(1)` : ''}</span>
-            </button>
-            {showGroupPopover && (
-              <div
-                className="absolute left-0 top-full mt-1.5 w-56 bg-surface border border-line rounded-xl shadow-xl py-1.5 z-50 text-xs font-medium text-ink"
-                onClick={(e) => e.stopPropagation()}
-              >
-                <div className="px-3 py-1 text-[10px] font-bold text-ink-3 border-b border-line uppercase tracking-wider">
-                  Agrupar por columna
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setGroupByColumnId(null);
-                    setShowGroupPopover(false);
-                  }}
-                  className={`w-full flex items-center justify-between px-3 py-1.5 hover:bg-surface-sunken text-left ${
-                    !groupByColumnId ? 'font-bold text-accent bg-accent/5' : ''
-                  }`}
-                >
-                  <span>Ninguno (Desagrupar)</span>
-                  {!groupByColumnId && <Check className="w-3.5 h-3.5" />}
-                </button>
-                <div className="h-px bg-line my-1" />
-                {columns.map((col) => (
-                  <button
-                    key={col.id}
-                    type="button"
-                    onClick={() => {
-                      setGroupByColumnId(col.id);
-                      setShowGroupPopover(false);
-                    }}
-                    className={`w-full flex items-center justify-between px-3 py-1.5 hover:bg-surface-sunken text-left ${
-                      groupByColumnId === col.id ? 'font-bold text-accent bg-accent/5' : ''
-                    }`}
-                  >
-                    <span className="truncate">{col.name}</span>
-                    {groupByColumnId === col.id && <Check className="w-3.5 h-3.5" />}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-
-          {/* Popover Color y Reglas de Filas - Issue #26 */}
-          <div className="relative">
-            <button
-              type="button"
-              onClick={() => {
-                setShowColorPopover(!showColorPopover);
-                setShowGroupPopover(false);
-                setShowRowHeightPopover(false);
-              }}
-              className={`flex items-center gap-1.5 px-2.5 py-1 text-xs rounded-md border transition-colors shadow-2xs ${
-                conditionalFormatting || zebraStriping
-                  ? 'bg-amber-500/10 border-amber-500/30 text-amber-600 font-semibold'
-                  : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-50'
-              }`}
-            >
-              <Palette className="w-3.5 h-3.5" />
-              <span>Color</span>
-            </button>
-            {showColorPopover && (
-              <div
-                className="absolute left-0 top-full mt-1.5 w-60 bg-surface border border-line rounded-xl shadow-xl p-3 z-50 text-xs space-y-3"
-                onClick={(e) => e.stopPropagation()}
-              >
+            {panel === 'Vista' && <div className="absolute max-sm:-left-20 sm:right-0 top-full z-50 mt-1 w-60 space-y-3 rounded-xl border border-line bg-surface p-3 text-xs text-ink shadow-xl">
                 <div className="text-[10px] font-bold text-ink-3 uppercase tracking-wider">
                   Colores de Fila
                 </div>
@@ -1780,30 +1614,6 @@ export default function HomePage() {
                     className="w-4 h-4 rounded text-accent"
                   />
                 </label>
-              </div>
-            )}
-          </div>
-
-          {/* Popover Altura de Fila - Issue #26 */}
-          <div className="relative">
-            <button
-              type="button"
-              onClick={() => {
-                setShowRowHeightPopover(!showRowHeightPopover);
-                setShowColorPopover(false);
-                setShowGroupPopover(false);
-              }}
-              className="flex items-center gap-1.5 px-2.5 py-1 text-xs rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-50 transition-colors shadow-2xs"
-              title="Ajustar altura de las filas"
-            >
-              <BarChart2 className="w-3.5 h-3.5" />
-              <span className="capitalize">{rowHeight === 'compact' ? 'Compacto' : rowHeight === 'tall' ? 'Ampliado' : 'Simple'}</span>
-            </button>
-            {showRowHeightPopover && (
-              <div
-                className="absolute left-0 top-full mt-1.5 w-48 bg-surface border border-line rounded-xl shadow-xl py-1 z-50 text-xs font-medium text-ink"
-                onClick={(e) => e.stopPropagation()}
-              >
                 <div className="px-3 py-1 text-[10px] font-bold text-ink-3 border-b border-line uppercase tracking-wider">
                   Altura de Fila
                 </div>
@@ -1817,7 +1627,7 @@ export default function HomePage() {
                     type="button"
                     onClick={() => {
                       setRowHeight(h.id as any);
-                      setShowRowHeightPopover(false);
+                      setPanel(null);
                     }}
                     className={`w-full flex items-center justify-between px-3 py-2 hover:bg-surface-sunken text-left ${
                       rowHeight === h.id ? 'font-bold text-accent bg-accent/5' : ''
@@ -1827,94 +1637,271 @@ export default function HomePage() {
                     {rowHeight === h.id && <Check className="w-3.5 h-3.5" />}
                   </button>
                 ))}
+            </div>}
+          </div>
+          <button type="button" className="ml-auto rounded-lg border border-line px-3 py-2 text-xs"
+            onClick={async () => {
+              try {
+                await navigator.clipboard.writeText(location.href);
+                setNotice(fitsLink(JSON.stringify(filters)) ? 'Enlace copiado. Requiere acceso a la tabla.' : 'Enlace copiado sin filtros de más de 2 KB.');
+              } catch { setNotice('Copia la dirección desde el navegador.'); }
+            }}>Copiar enlace</button>
+        </div>
+
+        <div className="flex items-center gap-1 text-xs">
+          {/* Popover Filtros */}
+          <div className="relative">
+            <button
+              type="button"
+              aria-expanded={panel === 'Filter'}
+              onClick={() => toggle('Filter')}
+              className={`flex items-center gap-1.5 px-2.5 py-1 text-xs rounded-md border transition-colors shadow-2xs ${
+                filters.length > 0
+                  ? 'bg-blue-50 border-blue-200 text-blue-700 dark:bg-blue-950/60 dark:border-blue-800 dark:text-blue-300 font-semibold'
+                  : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-50'
+              }`}
+            >
+              <Filter className="w-3.5 h-3.5" />
+              <span className="max-xl:sr-only">Filtro {filters.length > 0 ? `(${filters.length})` : ''}</span>
+            </button>
+            {panel === 'Filter' && (
+              <FilterPopover
+                columns={columns}
+                filters={filters}
+                onFiltersChange={setFilters}
+                onClose={() => setPanel(null)}
+              />
+            )}
+          </div>
+
+          {/* Popover Ordenamiento */}
+          <div className="relative">
+            <button
+              type="button"
+              aria-expanded={panel === 'Sort'}
+              onClick={() => toggle('Sort')}
+              className={`flex items-center gap-1.5 px-2.5 py-1 text-xs rounded-md border transition-colors shadow-2xs ${
+                sorts.length > 0
+                  ? 'bg-blue-50 border-blue-200 text-blue-700 dark:bg-blue-950/60 dark:border-blue-800 dark:text-blue-300 font-semibold'
+                  : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-50'
+              }`}
+            >
+              <ArrowUpDown className="w-3.5 h-3.5" />
+              <span className="max-xl:sr-only">Ordenar {sorts.length > 0 ? `(${sorts.length})` : ''}</span>
+            </button>
+            {panel === 'Sort' && (
+              <SortPopover
+                columns={columns}
+                sorts={sorts}
+                onSortsChange={setSorts}
+                onClose={() => setPanel(null)}
+              />
+            )}
+          </div>
+
+          {/* Popover Agrupar (Group By) - Issue #26 */}
+          <div className="relative">
+            <button
+              type="button"
+              aria-expanded={panel === 'Group'}
+              onClick={() => toggle('Group')}
+              className={`flex items-center gap-1.5 px-2.5 py-1 text-xs rounded-md border transition-colors shadow-2xs ${
+                groupByColumnId
+                  ? 'bg-accent/10 border-accent/40 text-accent font-semibold'
+                  : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-50'
+              }`}
+            >
+              <Layers className="w-3.5 h-3.5" />
+              <span className="max-xl:sr-only">Agrupar {groupByColumnId ? `(1)` : ''}</span>
+            </button>
+            {panel === 'Group' && (
+              <div
+                className="absolute left-0 top-full mt-1.5 w-56 bg-surface border border-line rounded-xl shadow-xl py-1.5 z-50 text-xs font-medium text-ink"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <div className="px-3 py-1 text-[10px] font-bold text-ink-3 border-b border-line uppercase tracking-wider">
+                  Agrupar por columna
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setGroupByColumnId(null);
+                    setPanel(null);
+                  }}
+                  className={`w-full flex items-center justify-between px-3 py-1.5 hover:bg-surface-sunken text-left ${
+                    !groupByColumnId ? 'font-bold text-accent bg-accent/5' : ''
+                  }`}
+                >
+                  <span>Ninguno (Desagrupar)</span>
+                  {!groupByColumnId && <Check className="w-3.5 h-3.5" />}
+                </button>
+                <div className="h-px bg-line my-1" />
+                {columns.map((col) => (
+                  <button
+                    key={col.id}
+                    type="button"
+                    onClick={() => {
+                      setGroupByColumnId(col.id);
+                      setPanel(null);
+                    }}
+                    className={`w-full flex items-center justify-between px-3 py-1.5 hover:bg-surface-sunken text-left ${
+                      groupByColumnId === col.id ? 'font-bold text-accent bg-accent/5' : ''
+                    }`}
+                  >
+                    <span className="truncate">{col.name}</span>
+                    {groupByColumnId === col.id && <Check className="w-3.5 h-3.5" />}
+                  </button>
+                ))}
               </div>
             )}
           </div>
 
-          {/* Botón Feed iCal (Activo en vista Calendario) */}
-          {activeView === 'calendar' && (
+          {/* Popover Ocultar/Mostrar Campos */}
+          <div className="relative">
             <button
               type="button"
-              onClick={() => setShowIcalModal(true)}
-              className="flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-md transition-colors shadow-2xs"
+              aria-expanded={panel === 'Fields'}
+              onClick={() => toggle('Fields')}
+              className={`flex items-center gap-1.5 px-2.5 py-1 text-xs rounded-md border transition-colors shadow-2xs ${
+                hiddenFieldIds.length > 0
+                  ? 'bg-blue-50 border-blue-200 text-blue-700 dark:bg-blue-950/60 dark:border-blue-800 dark:text-blue-300 font-semibold'
+                  : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-50'
+              }`}
             >
-              <Rss className="w-3.5 h-3.5" />
-              <span>Feed iCal</span>
+              <Eye className="w-3.5 h-3.5" />
+              <span className="max-xl:sr-only">Campos {hiddenFieldIds.length > 0 ? `(${columns.length - hiddenFieldIds.length}/${columns.length})` : ''}</span>
             </button>
-          )}
+            {panel === 'Fields' && (
+              <FieldsPopover
+                columns={columns}
+                hiddenFieldIds={hiddenFieldIds}
+                onToggleHidden={(id) =>
+                  setHiddenFieldIds((prev) =>
+                    prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+                  )
+                }
+                onShowAll={() => setHiddenFieldIds([])}
+                onHideAll={() =>
+                  setHiddenFieldIds(columns.filter((c) => !c.isPrimary).map((c) => c.id))
+                }
+                onClose={() => setPanel(null)}
+              />
+            )}
+          </div>
 
           {/* Búsqueda rápida */}
-          <div className="relative">
+          <div className="relative min-w-0 ml-auto">
             <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
             <input
               type="text"
-              placeholder="Buscar..."
+              aria-label="Buscar registros" placeholder="Buscar…"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="pl-8 pr-3 py-1 text-xs rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-white focus:outline-none focus:ring-1 focus:ring-blue-500 w-36 sm:w-44 transition-all"
+              className="pl-8 pr-3 py-1 text-xs rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-white focus:outline-none focus:ring-1 focus:ring-blue-500 w-full max-w-44 min-h-11 transition-all"
             />
           </div>
 
-          <button
-            type="button"
-            onClick={handleExportCSV}
-            className="flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700/60 rounded-md transition-colors shadow-2xs"
-          >
-            <Download className="w-3.5 h-3.5 text-slate-500" />
-            <span>CSV</span>
-          </button>
+          <div className="relative">
+            <button aria-expanded={panel === 'Más'} className="flex items-center gap-1 rounded-lg border border-line px-3 py-2" onClick={() => toggle('Más')}>
+              <MoreHorizontal size={16} /> Más
+            </button>
+            {panel === 'Más' && (
+              <div className="absolute right-0 top-full z-50 mt-1 grid max-h-[55vh] overflow-y-auto w-48 gap-1 rounded-xl border border-line bg-surface p-2 shadow-xl [&>button]:min-h-9"
+                onClick={() => setPanel(null)}>
+                {/* Botón "+ Columna" */}
+                {canEdit && <button
+                  type="button"
+                  onClick={() => setShowNewFieldModal(true)}
+                  className="flex items-center gap-1 px-2.5 py-1 text-xs rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/80 shadow-2xs font-medium"
+                  title="Agregar una nueva columna a la tabla"
+                >
+                  <Plus className="w-3.5 h-3.5 text-emerald-600" />
+                  <span>Columna</span>
+                </button>}
 
-          {/* Botón Webhooks para n8n */}
-          {canManage && <button
-            type="button"
-            onClick={() => setShowWebhooksModal(true)}
-            className="flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/50 hover:bg-indigo-100 dark:hover:bg-indigo-900 border border-indigo-200 dark:border-indigo-800 rounded-md transition-colors shadow-2xs"
-            title="Configurar Webhooks salientes a n8n"
-          >
-            <Webhook className="w-3.5 h-3.5 text-indigo-500" />
-            <span>Webhooks</span>
-          </button>}
+                {/* Botón Feed iCal (Activo en vista Calendario) */}
+                {activeView === 'calendar' && (
+                  <button
+                    type="button"
+                    onClick={() => setShowIcalModal(true)}
+                    className="flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-md transition-colors shadow-2xs"
+                  >
+                    <Rss className="w-3.5 h-3.5" />
+                    <span>Feed iCal</span>
+                  </button>
+                )}
 
-          {/* Botón Snapshots de Tabla */}
-          {canManage && <button
-            type="button"
-            onClick={() => setShowSnapshotsModal(true)}
-            className="flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/50 hover:bg-emerald-100 dark:hover:bg-emerald-900 border border-emerald-200 dark:border-emerald-800 rounded-md transition-colors shadow-2xs"
-            title="Historial de Snapshots y Rollback"
-          >
-            <History className="w-3.5 h-3.5 text-emerald-500" />
-            <span>Snapshots</span>
-          </button>}
+                <button
+                  type="button"
+                  onClick={handleExportCSV}
+                  className="flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700/60 rounded-md transition-colors shadow-2xs"
+                >
+                  <Download className="w-3.5 h-3.5 text-slate-500" />
+                  <span>CSV</span>
+                </button>
 
-          {/* Botón Comentarios de Tabla (Issue #28) */}
-          <button
-            type="button"
-            onClick={() => {
-              setActiveCommentTarget({
-                type: 'table',
-                id: currentTableId,
-                title: metadata.tableName,
-              });
-              setShowCommentsDrawer(true);
-            }}
-            className="flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium text-slate-700 dark:text-slate-300 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700/60 rounded-md transition-colors shadow-2xs"
-            title="Abrir panel de comentarios de la tabla"
-          >
-            <MessageSquare className="w-3.5 h-3.5 text-accent" />
-            <span>Comentarios</span>
-          </button>
+                {/* Botón Webhooks para n8n */}
+                {canManage && <button
+                  type="button"
+                  onClick={() => setShowWebhooksModal(true)}
+                  className="flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/50 hover:bg-indigo-100 dark:hover:bg-indigo-900 border border-indigo-200 dark:border-indigo-800 rounded-md transition-colors shadow-2xs"
+                  title="Configurar Webhooks salientes a n8n"
+                >
+                  <Webhook className="w-3.5 h-3.5 text-indigo-500" />
+                  <span>Webhooks</span>
+                </button>}
 
+                {/* Botón Snapshots de Tabla */}
+                {canManage && <button
+                  type="button"
+                  onClick={() => setShowSnapshotsModal(true)}
+                  className="flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/50 hover:bg-emerald-100 dark:hover:bg-emerald-900 border border-emerald-200 dark:border-emerald-800 rounded-md transition-colors shadow-2xs"
+                  title="Historial de Snapshots y Rollback"
+                >
+                  <History className="w-3.5 h-3.5 text-emerald-500" />
+                  <span>Snapshots</span>
+                </button>}
+
+                {/* Botón Comentarios de Tabla (Issue #28) */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveCommentTarget({
+                      type: 'table',
+                      id: currentTableId,
+                      title: metadata.tableName,
+                    });
+                    setShowCommentsDrawer(true);
+                  }}
+                  className="flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium text-slate-700 dark:text-slate-300 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700/60 rounded-md transition-colors shadow-2xs"
+                  title="Abrir panel de comentarios de la tabla"
+                >
+                  <MessageSquare className="w-3.5 h-3.5 text-accent" />
+                  <span>Comentarios</span>
+                </button>
+
+              </div>
+            )}
+          </div>
           {canEdit && <button
             type="button"
             onClick={handleAddRow}
-            className="flex items-center gap-1.5 px-3 py-1 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-md transition-colors shadow-sm"
+            className="max-md:fixed max-md:bottom-5 max-md:right-5 flex shrink-0 items-center gap-1.5 px-3 py-1 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-md transition-colors shadow-sm"
           >
             <Plus className="w-3.5 h-3.5" />
-            <span>+ Nueva Fila</span>
+            <span>Nueva fila</span>
           </button>}
         </div>
       </div>
 
+      {filters.length > 0 && <div className="flex shrink-0 items-center gap-2 overflow-x-auto whitespace-nowrap border-b border-line bg-surface px-4 py-2 text-xs">
+        {filters.map(filter => <button key={filter.id} className="rounded-full bg-blue-50 px-3 py-1 text-blue-900"
+          onClick={() => setFilters(filters.filter(f => f.id !== filter.id))}>
+          {filter.fieldId} {filter.value} ×
+        </button>)}
+        {canEdit && activeView === 'grid' && <button className="text-accent" onClick={() => setPanel('ViewPicker')}>Guardar como vista</button>}
+        <button onClick={() => setFilters([])}>Limpiar</button>
+      </div>}
       {notice && <button className="bg-amber-50 text-amber-900 text-sm p-2" onClick={() => setNotice('')}>{notice} · Cerrar</button>}
       {/* Main Content Area */}
       <main className="flex-1 overflow-auto p-4">
@@ -1942,7 +1929,7 @@ export default function HomePage() {
                       ...prev.filter((f) => f.fieldId !== colId),
                       { id: `flt_${Date.now()}`, fieldId: colId, operator: 'contains', value: '' },
                     ]);
-                    setShowFilterPopover(true);
+                    setPanel('Filter');
                   }}
                   onSortByColumn={(colId, dir) => {
                     setSorts([{ id: `srt_${Date.now()}`, fieldId: colId, direction: dir }]);
@@ -2316,6 +2303,7 @@ export default function HomePage() {
               </button>}
               <button
                 type="button"
+                aria-label="Cerrar registro"
                 onClick={() => setSelectedRecord(null)}
                 className="p-1 rounded-md text-slate-400 hover:text-slate-600 hover:bg-slate-100 dark:hover:bg-slate-800"
               >

@@ -48,10 +48,13 @@ for (const role of ['editor', 'viewer']) {
     });
     await page.goto('/');
     await page.getByText(base.name, { exact: true }).last().click();
-    await page.getByTitle('Acciones de columna').click();
-    await expect(page.getByText('Eliminar campo')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Más', exact: true }).click();
     await expect(page.getByText('Webhooks', { exact: true })).toHaveCount(0);
     await expect(page.getByText('CSV', { exact: true })).toBeVisible();
+    if (role === 'viewer') await expect(page.getByText('Columna', { exact: true })).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await page.getByTitle('Acciones de columna').click();
+    await expect(page.getByText('Eliminar campo')).toHaveCount(0);
     const edit = page.getByText('Editar campo', { exact: true });
     if (role === 'viewer') {
       await expect(edit).toHaveCount(0);
