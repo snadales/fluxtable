@@ -6,7 +6,9 @@ it.each(['//evil.com', 'https://evil.com', '/\\evil.com', '/%2fevil', '/d/../log
   expect(safeNext(path)).toBe('/');
 });
 it('conserva búsqueda, registro y filtros locales, incluso al vaciar una vista', () => {
-  const filters = [{ id: '1', fieldId: 'Nombre', operator: 'contains' as const, value: 'A&B' }];
+  const filters = { op: 'or' as const, conditions: [{ id: '1', fieldId: 'Nombre', operator: 'contains' as const, value: 'A&B' }] };
+  expect(safeNext('/t/865')).toBe('/t/865');
+  expect(readFilters(JSON.stringify(filters.conditions))).toEqual({ ...filters, op: 'and' });
   const path = gridPath('865', 'v1', 'r1', 'uno + dos', filters);
   expect(safeNext(path)).toBe(path);
   const url = new URL(path, 'https://example.test');
@@ -15,7 +17,7 @@ it('conserva búsqueda, registro y filtros locales, incluso al vaciar una vista'
   expect(url.searchParams.get('q')).toBe('uno + dos');
   expect(readFilters(url.searchParams.get('f'))).toEqual(filters);
   expect(gridPath('865', 'v1', undefined, '', filters, filters)).not.toContain('?');
-  expect(gridPath('865', 'v1', undefined, '', [], filters)).toContain('f=%5B%5D');
+  expect(gridPath('865', 'v1', undefined, '', { op: 'and', conditions: [] }, filters)).toContain('f=');
 });
 it.each(['{', '[{}]', ' '.repeat(2047) + '[]'])('rechaza filtros inválidos o excesivos', raw => {
   expect(readFilters(raw)).toBeNull();

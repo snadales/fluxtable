@@ -1,7 +1,7 @@
 export function safeNext(value: string | null | undefined) {
   if (!value || /[\\\s]/.test(value)) return '/';
   const path = value.split('?')[0];
-  return /^\/(?:t\/[\w-]+\/v\/[\w-]+|d\/[\w-]+)?$/.test(path) ? value : '/';
+  return /^\/(?:t\/[\w-]+(?:\/v\/[\w-]+)?|d\/[\w-]+)?$/.test(path) ? value : '/';
 }
 
 export function dashboardPath(id: string, tab = 1) {

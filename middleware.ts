@@ -33,7 +33,7 @@ export async function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
 
   const legacy = pathname === '/' && req.nextUrl.searchParams.get('dashboard');
-  const table = pathname.match(/^\/t\/([\w-]+)\/v\/[\w-]+$/);
+  const table = pathname.match(/^\/t\/([\w-]+)(?:\/v\/[\w-]+)?$/);
   const dashboard = legacy || pathname.match(/^\/d\/([\w-]+)$/)?.[1];
   if (table || dashboard) {
     const auth = await authenticateRequest(req);
