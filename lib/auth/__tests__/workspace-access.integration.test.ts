@@ -550,6 +550,12 @@ it('aísla vistas personales incluso de administradores y tokens y protege la co
   const mine = await create.json();
   expect(mine).toMatchObject({ scope: 'personal', isDefault: false, editorName: 'viewer' });
   const item = ctx({ tableId, viewId: mine.id });
+  const snapshotResponse = await snapshots.POST(req('admin', 'POST', { name: 'Sin personales' }), target);
+  expect(snapshotResponse.status).toBe(201);
+  const snapshotId = (await snapshotResponse.json()).id;
+  const copy = await state.database!.db.query.snapshots.findFirst({ where: eq(s.snapshots.id, snapshotId) });
+  expect(copy?.data.views).toBeDefined();
+  expect(JSON.stringify(copy!.data.views)).not.toContain(mine.id);
   const change = { name: 'Privada', updatedAt: mine.updatedAt };
   expect((await views.POST(req('escritura', 'POST', body), target)).status).toBe(403);
   for (const actor of ['editor', 'owner', 'superadmin', 'escritura']) {
@@ -604,4 +610,25 @@ it('duplica, reordena y protege las versiones y la predeterminada en el servidor
   expect(await list()).toMatchObject([{ isDefault: true }, { isDefault: false }]);
   expect((await viewRoute.DELETE(req('editor', 'DELETE'), ctx({ tableId, viewId: second.id }))).status).toBe(204);
   expect(await list()).toMatchObject([{ id: first.id, isDefault: true }]);
+});
+
+it('acepta un solo guardado concurrente y conserva las vistas antiguas con configuración inválida', async () => {
+  const db = state.database!.db;
+  const [table] = await db.insert(s.tables).values({ baseId: a.base.id, name: 'Informe' }).returning();
+  const tableId = table.id;
+  const [old] = await db.insert(s.views).values({ tableId, name: 'Histórica', config: { filters: 'inválido' } }).returning();
+  const list = await views.GET(req('editor'), ctx({ tableId }));
+  expect(await list.json()).toMatchObject([{ id: old.id, invalidConfig: true }]);
+  const config = { v: 1, filters: { op: 'and', conditions: [] }, sorts: [], hiddenFieldIds: [] };
+  const created = await views.POST(req('editor', 'POST', { name: 'Resumen', config }), ctx({ tableId }));
+  const { id, updatedAt } = await created.json();
+  const item = ctx({ tableId, viewId: id });
+  const saves = await Promise.all(['editor', 'admin'].map(actor =>
+    viewRoute.PATCH(req(actor, 'PATCH', { config: { ...config, search: actor }, updatedAt }), item)));
+  expect(saves.map(r => r.status).sort()).toEqual([200, 409]);
+  const saved = await db.query.views.findFirst({ where: eq(s.views.id, id) });
+  expect(saved?.config.search).toBe(saves[0].ok ? 'editor' : 'admin');
+  expect(saved?.updatedBy).toBe(users.get(saved!.config.search));
+  const legacy = { name: 'Reemplazo', config: { filters: [], sorts: [], hiddenFieldIds: [] } };
+  expect((await viewRoute.PATCH(req('editor', 'PATCH', legacy), item)).status).toBe(428);
 });
