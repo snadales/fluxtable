@@ -171,8 +171,6 @@ export async function runSeed() {
       name: 'Formulario de Captura',
       type: 'form',
       order: 3,
-      isPublic: true,
-      publicToken: 'form_demo_compras_2026',
       config: {
         formTitle: 'Registro de Nuevo Embarque',
         submitButtonText: 'Guardar Lote',

@@ -57,6 +57,13 @@
       "when": 1797891373623,
       "tag": "0007_shared_views",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797892088812,
+      "tag": "0008_public_links",
+      "breakpoints": true
     }
   ]
 }

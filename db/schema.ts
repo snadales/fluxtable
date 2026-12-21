@@ -1,6 +1,6 @@
 import { sql } from 'drizzle-orm';
 import { 
-  pgTable, uuid, text, timestamp, integer, boolean, jsonb, index, check, uniqueIndex
+  pgTable, uuid, text, timestamp, integer, boolean, jsonb, index, check, uniqueIndex, customType
 } from 'drizzle-orm/pg-core';
 
 // -----------------------------------------------------------------------------
@@ -202,14 +202,40 @@ export const views = pgTable('views', {
   updatedBy: uuid('updated_by').references(() => users.id, { onDelete: 'set null' }),
   isDefault: boolean('is_default').default(false).notNull(),
   isLocked: boolean('is_locked').default(false).notNull(),
-  isPublic: boolean('is_public').default(false).notNull(),
-  publicToken: text('public_token'),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
 }, (t) => [
   uniqueIndex('views_default_per_table').on(t.tableId).where(sql`${t.isDefault}`),
   check('views_scope_owner', sql`(${t.scope} = 'shared' AND ${t.ownerId} IS NULL)
     OR (${t.scope} = 'personal' AND ${t.ownerId} IS NOT NULL AND NOT ${t.isDefault})`),
+]);
+
+const digest = customType<{ data: string; driverData: Buffer }>({
+  dataType: () => 'bytea',
+  toDriver: hex => Buffer.from(hex, "hex"),
+  fromDriver: bytes => Buffer.from(bytes).toString('hex'),
+});
+
+export const publicLinks = pgTable('public_links', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  kind: text('kind', { enum: ['view', 'dashboard', 'ical'] }).notNull(),
+  resourceId: uuid('resource_id').notNull(),
+  tokenHash: digest('token_hash').notNull().unique(),
+  settings: jsonb('settings').$type<Record<string, unknown>>().notNull(),
+  createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  expiresAt: timestamp('expires_at', { withTimezone: true }),
+  revokedAt: timestamp('revoked_at', { withTimezone: true }),
+  lastUsedAt: timestamp('last_used_at', { withTimezone: true }),
+  hits: integer('hits').default(0).notNull(),
+  csvDownloads: integer('csv_downloads').default(0).notNull(),
+  attachmentDownloads: integer('attachment_downloads').default(0).notNull(),
+  windowStart: timestamp('window_start', { withTimezone: true }).defaultNow().notNull(),
+  windowHits: integer('window_hits').default(0).notNull(),
+}, t => [
+  index('public_links_resource_idx').on(t.kind, t.resourceId),
+  check('public_links_kind', sql`${t.kind} IN ('view','dashboard','ical')`),
+  check('public_links_hash_size', sql`octet_length(${t.tokenHash}) = 32`),
 ]);
 
 // -----------------------------------------------------------------------------
