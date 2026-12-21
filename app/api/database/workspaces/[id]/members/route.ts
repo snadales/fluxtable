@@ -1,146 +1,97 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { db, schema } from '@/db';
-import { eq, and } from 'drizzle-orm';
+import { db } from '@/db';
+import { users, workspaceMembers, workspaces } from '@/db/schema';
+import { and, eq, isNull } from 'drizzle-orm';
+import { z } from 'zod';
+import { requireAuth } from '@/lib/auth/auth-guard';
+import { authorizeWorkspace, isUuid, workspaceRoles, type WorkspaceRole } from '@/lib/auth/database-access';
 
-export async function GET(
-  request: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
-) {
-  try {
-    const { id: workspaceId } = await params;
-
-    const members = await db
-      .select({
-        id: schema.workspaceMembers.id,
-        workspaceId: schema.workspaceMembers.workspaceId,
-        userId: schema.workspaceMembers.userId,
-        role: schema.workspaceMembers.role,
-        createdAt: schema.workspaceMembers.createdAt,
-        userEmail: schema.users.email,
-        userName: schema.users.name,
-      })
-      .from(schema.workspaceMembers)
-      .leftJoin(schema.users, eq(schema.workspaceMembers.userId, schema.users.id))
-      .where(eq(schema.workspaceMembers.workspaceId, workspaceId));
-
-    // Deduplicar defensivamente por userId o userEmail
-    const seenUserKeys = new Set<string>();
-    const uniqueMembers = members.filter((m) => {
-      const key = m.userId || m.userEmail || m.id;
-      if (seenUserKeys.has(key)) return false;
-      seenUserKeys.add(key);
-      return true;
-    });
-
-    return NextResponse.json({ ok: true, members: uniqueMembers });
-  } catch (error: any) {
-    return NextResponse.json({ ok: false, error: error.message }, { status: 500 });
-  }
+type Context = { params: Promise<{ id: string }> };
+const invitation = z.object({
+  email: z.string().trim().toLowerCase().email(),
+  role: z.enum(workspaceRoles).default('editor'),
+});
+function error(status: number, message: string) {
+  return NextResponse.json({ ok: false, error: message }, { status });
 }
 
-export async function POST(
-  request: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
-) {
-  try {
-    const { id: workspaceId } = await params;
-    const body = await request.json();
-    const { email, role = 'editor' } = body;
+export async function GET(request: NextRequest, { params }: Context) {
+  const auth = await requireAuth(request);
+  if (!auth.authenticated) return auth.response;
+  const access = await authorizeWorkspace(auth.user, (await params).id, 'admin');
+  if (!access.authenticated) return access.response;
+  const members = await db.select({
+    id: workspaceMembers.id, workspaceId: workspaceMembers.workspaceId, userId: workspaceMembers.userId,
+    role: workspaceMembers.role, createdAt: workspaceMembers.createdAt,
+    userEmail: users.email, userName: users.name,
+  }).from(workspaceMembers).innerJoin(users, eq(workspaceMembers.userId, users.id))
+    .where(eq(workspaceMembers.workspaceId, access.workspaceId));
+  return NextResponse.json({ ok: true, members });
+}
 
-    if (!email || typeof email !== 'string') {
-      return NextResponse.json({ ok: false, error: 'Correo electrónico requerido' }, { status: 400 });
+function protectOwner(actor: WorkspaceRole, current: WorkspaceRole | undefined,
+  next: WorkspaceRole | undefined, roles: WorkspaceRole[]) {
+  if (actor !== 'owner' && (current === 'owner' || next === 'owner')) {
+    return error(403, 'Solo un propietario puede gestionar propietarios');
+  }
+  if (current === 'owner' && next !== 'owner' && roles.filter(r => r === 'owner').length === 1) {
+    return error(409, 'El espacio debe conservar un propietario');
+  }
+  if (!next && roles.length === 1) return error(409, 'No puedes eliminar al único miembro');
+}
+
+async function changeMember(request: NextRequest, { params }: Context, remove: boolean) {
+  const auth = await requireAuth(request);
+  if (!auth.authenticated) return auth.response;
+  const { id } = await params;
+  if (!isUuid(id)) return error(404, 'Espacio no encontrado');
+  const body = remove ? null : await request.json().catch(() => null);
+  return db.transaction(async tx => {
+    // Serializar por espacio y volver a leer los permisos después de obtener el bloqueo.
+    await tx.select({ id: workspaces.id }).from(workspaces)
+      .where(and(eq(workspaces.id, id), isNull(workspaces.deletedAt))).for('update');
+    const access = await authorizeWorkspace(auth.user, id, 'admin', tx);
+    if (!access.authenticated) return access.response;
+    const members = await tx.select().from(workspaceMembers).where(eq(workspaceMembers.workspaceId, id));
+    const roles = members.map(m => m.role);
+    if (remove) {
+      const memberId = request.nextUrl.searchParams.get('memberId');
+      if (!memberId) return error(400, 'ID de miembro requerido');
+      const member = members.find(m => m.id === memberId);
+      if (!member) return error(404, 'Miembro no encontrado');
+      const blocked = protectOwner(access.role, member.role, undefined, roles);
+      if (blocked) return blocked;
+      await tx.delete(workspaceMembers).where(eq(workspaceMembers.id, member.id));
+      return NextResponse.json({ ok: true });
     }
 
-    const cleanEmail = email.toLowerCase().trim();
-
-    // Buscar o crear usuario
-    let existingUser = await db.query.users.findFirst({
-      where: eq(schema.users.email, cleanEmail),
-    });
-
-    if (!existingUser) {
-      const [newUser] = await db
-        .insert(schema.users)
-        .values({
-          email: cleanEmail,
-          name: cleanEmail.split('@')[0],
-          role: 'member',
-        })
-        .returning();
-      existingUser = newUser;
-    }
-
-    // Verificar si ya es miembro
-    const existingMember = await db.query.workspaceMembers.findFirst({
-      where: and(
-        eq(schema.workspaceMembers.workspaceId, workspaceId),
-        eq(schema.workspaceMembers.userId, existingUser.id)
-      ),
-    });
-
-    if (existingMember) {
-      // Actualizar rol
-      const [updated] = await db
-        .update(schema.workspaceMembers)
-        .set({ role })
-        .where(eq(schema.workspaceMembers.id, existingMember.id))
-        .returning();
+    const input = invitation.safeParse(body);
+    if (!input.success) return error(400, 'Correo electrónico o rol no válido');
+    const { email, role } = input.data;
+    const [existing] = await tx.select({ id: users.id }).from(users).where(eq(users.email, email));
+    const member = members.find(m => m.userId === existing?.id);
+    const blocked = protectOwner(access.role, member?.role, role, roles);
+    if (blocked) return blocked;
+    if (member) {
+      const [updated] = await tx.update(workspaceMembers).set({ role })
+        .where(eq(workspaceMembers.id, member.id)).returning();
       return NextResponse.json({ ok: true, member: updated, updated: true });
     }
 
-    // Insertar nuevo miembro
-    const [newMember] = await db
-      .insert(schema.workspaceMembers)
-      .values({
-        workspaceId,
-        userId: existingUser.id,
-        role,
-      })
-      .returning();
-
-    return NextResponse.json({ ok: true, member: newMember });
-  } catch (error: any) {
-    return NextResponse.json({ ok: false, error: error.message }, { status: 500 });
-  }
+    if (!existing) {
+      await tx.insert(users).values({ email, name: email.split('@')[0], role: 'member' }).onConflictDoNothing();
+    }
+    const user = existing ?? (await tx.select({ id: users.id }).from(users).where(eq(users.email, email)))[0];
+    const [created] = await tx.insert(workspaceMembers)
+      .values({ workspaceId: id, userId: user.id, role }).returning();
+    return NextResponse.json({ ok: true, member: created });
+  });
 }
 
-export async function DELETE(
-  request: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
-) {
-  try {
-    const { id: workspaceId } = await params;
-    const { searchParams } = new URL(request.url);
-    const memberId = searchParams.get('memberId');
+export function POST(request: NextRequest, context: Context) {
+  return changeMember(request, context, false);
+}
 
-    if (!memberId) {
-      return NextResponse.json({ ok: false, error: 'ID de miembro requerido' }, { status: 400 });
-    }
-
-    // Verificar conteo para no dejar el workspace sin administradores
-    const allMembers = await db
-      .select()
-      .from(schema.workspaceMembers)
-      .where(eq(schema.workspaceMembers.workspaceId, workspaceId));
-
-    if (allMembers.length <= 1) {
-      return NextResponse.json(
-        { ok: false, error: 'No se puede eliminar el único miembro del espacio de trabajo' },
-        { status: 400 }
-      );
-    }
-
-    await db
-      .delete(schema.workspaceMembers)
-      .where(
-        and(
-          eq(schema.workspaceMembers.id, memberId),
-          eq(schema.workspaceMembers.workspaceId, workspaceId)
-        )
-      );
-
-    return NextResponse.json({ ok: true });
-  } catch (error: any) {
-    return NextResponse.json({ ok: false, error: error.message }, { status: 500 });
-  }
+export function DELETE(request: NextRequest, context: Context) {
+  return changeMember(request, context, true);
 }

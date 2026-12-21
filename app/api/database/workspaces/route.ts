@@ -1,20 +1,27 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db, schema } from '@/db';
-import { isNull, desc, eq } from 'drizzle-orm';
+import { isNull, and, inArray, eq } from 'drizzle-orm';
+
+import { requireSuperadmin } from '@/lib/auth/auth-guard';
+import { hasRole, workspaceScope } from '@/lib/auth/database-access';
 
 export async function GET(request: NextRequest) {
   try {
+    const scope = await workspaceScope(request, 'viewer');
+    if (!scope.authenticated) return scope.response;
+    if (!scope.ids.length) return NextResponse.json([]);
+    const managed = scope.ids.filter(id => hasRole(scope.roles.get(id)!, 'admin'));
     const allWorkspaces = await db
       .select()
       .from(schema.workspaces)
-      .where(isNull(schema.workspaces.deletedAt))
+      .where(and(isNull(schema.workspaces.deletedAt), inArray(schema.workspaces.id, scope.ids)))
       .orderBy(schema.workspaces.createdAt);
 
     // Obtener todas las bases
     const allBases = await db
       .select()
       .from(schema.bases)
-      .where(isNull(schema.bases.deletedAt))
+      .where(and(isNull(schema.bases.deletedAt), inArray(schema.bases.workspaceId, scope.ids)))
       .orderBy(schema.bases.order, schema.bases.createdAt);
 
     // Obtener todas las tablas activas para contar tablas por base
@@ -29,7 +36,7 @@ export async function GET(request: NextRequest) {
         color: schema.tables.color,
       })
       .from(schema.tables)
-      .where(isNull(schema.tables.deletedAt));
+      .where(and(isNull(schema.tables.deletedAt), inArray(schema.tables.baseId, allBases.map(b => b.id))));
 
     // Obtener miembros de workspaces
     const allMembers = await db
@@ -42,7 +49,8 @@ export async function GET(request: NextRequest) {
         userName: schema.users.name,
       })
       .from(schema.workspaceMembers)
-      .leftJoin(schema.users, eq(schema.workspaceMembers.userId, schema.users.id));
+      .leftJoin(schema.users, eq(schema.workspaceMembers.userId, schema.users.id))
+      .where(inArray(schema.workspaceMembers.workspaceId, managed));
 
     // Obtener todos los dashboards de BI para unificación conceptual por workspace
     const allDashboards = await db
@@ -54,7 +62,8 @@ export async function GET(request: NextRequest) {
         workspaceId: schema.biDashboards.workspaceId,
         icon: schema.biDashboards.icon,
       })
-      .from(schema.biDashboards);
+      .from(schema.biDashboards)
+      .where(inArray(schema.biDashboards.workspaceId, scope.ids));
 
     // Obtener todas las tarjetas para mapear Indicadores (K) y Gráficos (G)
     const allCards = await db
@@ -66,7 +75,8 @@ export async function GET(request: NextRequest) {
         dashboardId: schema.biCards.dashboardId,
         visualConfigJson: schema.biCards.visualConfigJson,
       })
-      .from(schema.biCards);
+      .from(schema.biCards)
+      .where(inArray(schema.biCards.dashboardId, allDashboards.map(d => d.id)));
 
     // Si no hay workspaces creados aún, devolver fallback
     if (allWorkspaces.length === 0) {
@@ -89,7 +99,7 @@ export async function GET(request: NextRequest) {
             const v = (c.visualConfigJson as any) || {};
             const sTable = v.sourceTable;
             const targetTableId = sTable?.tableId;
-            return targetTableId && (tableIds.has(targetTableId) || tableLegacies.has(Number(targetTableId)));
+            return wDashboards.some(d => d.id === c.dashboardId) && targetTableId && (tableIds.has(targetTableId) || tableLegacies.has(Number(targetTableId)));
           });
 
           const indicators = bCards
@@ -185,13 +195,13 @@ export async function GET(request: NextRequest) {
         id: w.id,
         name: w.name,
         slug: w.slug,
-        role: 'Admin',
+        role: scope.roles.get(w.id),
         members: uniqueWMembers.map((m) => ({
           email: m.userEmail || 'usuario@fluxtable.local',
           name: m.userName || 'Usuario',
           role: m.role || 'admin',
         })),
-        membersCount: Math.max(uniqueWMembers.length, 1),
+        membersCount: uniqueWMembers.length,
         itemsCount: wBases.length,
         bases: wBases,
         dashboards: wDashboards.map((d) => ({
@@ -213,6 +223,8 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
+    const auth = await requireSuperadmin(request);
+    if (!auth.authenticated) return auth.response;
     const body = await request.json();
     const { name } = body;
     if (!name || typeof name !== 'string') {
@@ -221,13 +233,13 @@ export async function POST(request: NextRequest) {
 
     const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || `ws-${Date.now()}`;
 
-    const [created] = await db
-      .insert(schema.workspaces)
-      .values({
-        name: name.trim(),
-        slug,
-      })
-      .returning();
+    const created = await db.transaction(async tx => {
+      const [workspace] = await tx.insert(schema.workspaces).values({ name: name.trim(), slug }).returning();
+      await tx.insert(schema.workspaceMembers).values({
+        workspaceId: workspace.id, userId: auth.user.id, role: 'owner',
+      });
+      return workspace;
+    });
 
     return NextResponse.json(created, { status: 201 });
   } catch (error: any) {
