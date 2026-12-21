@@ -189,10 +189,17 @@ export const WorkspaceUserMenu: React.FC<WorkspaceUserMenuProps> = ({
 
           <a
             href="/login"
+            onClick={() => {
+              try {
+                for (const key of Object.keys(localStorage)) {
+                  if (key.startsWith('view:') && key.endsWith(':draft')) localStorage.removeItem(key);
+                }
+              } catch { /* El navegador bloquea el almacenamiento. */ }
+            }}
             className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-slate-500 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors text-left"
           >
             <LogOut className="w-3.5 h-3.5" />
-            <span>Log out</span>
+            <span>Cerrar sesión</span>
           </a>
         </div>
       </div>
