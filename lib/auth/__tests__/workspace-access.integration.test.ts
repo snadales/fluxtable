@@ -12,6 +12,10 @@ import * as table from '@/app/api/database/tables/[tableId]/route';
 import * as snapshots from '@/app/api/database/snapshots/table/[tableId]/route';
 import * as snapshot from '@/app/api/database/snapshots/[snapshotId]/route';
 import * as restore from '@/app/api/database/snapshots/[snapshotId]/restore/route';
+import * as rows from '@/app/api/database/rows/table/[tableId]/route';
+import * as row from '@/app/api/database/rows/table/[tableId]/[rowId]/route';
+import * as views from '@/app/api/database/views/table/[tableId]/route';
+import * as fields from '@/app/api/database/fields/table/[tableId]/route';
 import * as field from '@/app/api/database/fields/[fieldId]/route';
 import * as hooks from '@/app/api/database/webhooks/table/[tableId]/route';
 import * as hook from '@/app/api/database/webhooks/[webhookId]/route';
@@ -43,7 +47,7 @@ vi.mock('@/lib/storage', () => ({ defaultStorage: {
 } }));
 vi.mock('@/lib/bi/generators/views-generator', () => ({ BiViewsGenerator: { syncAllViews: async () => [] } }));
 vi.mock('@/lib/webhook-dispatcher', async (original) => ({
-  ...await original<typeof import('@/lib/webhook-dispatcher')>(), testWebhook: async () => ({ success: true }),
+  ...await original<typeof import('@/lib/webhook-dispatcher')>(), triggerTableWebhooks: vi.fn(), testWebhook: async () => ({ success: true }),
 }));
 
 const roles = ['owner', 'admin', 'editor', 'viewer'] as const;
@@ -253,11 +257,103 @@ it('iCal exige acceso a la tabla incluso sin cookie y admite token limitado', as
 
 it('exige administración al crear, restaurar o eliminar recursos y descarta workspaces eliminados', async () => {
   expect((await workspaces.POST(req('viewer', 'POST', { name: 'nuevo' }))).status).toBe(403);
-  const snap = ctx({ snapshotId: a.snap.id });
+  const db = state.database!.db;
+  const [copy] = await db.insert(s.snapshots).values({ tableId: a.t.id, name: 'copia', data: {} }).returning();
+  const snap = ctx({ snapshotId: copy.id });
   expect((await restore.POST(req('editor', 'POST'), snap)).status).toBe(403);
   expect((await snapshot.DELETE(req('editor', 'DELETE'), snap)).status).toBe(403);
   expect((await snapshot.DELETE(req('admin', 'DELETE'), snap)).status).toBe(204);
-  await state.database!.db.update(s.workspaces).set({ deletedAt: new Date() }).where(eq(s.workspaces.id, a.ws.id));
-  expect((await table.GET(req('owner'), ctx({ tableId: a.t.id }))).status).toBe(404);
-  expect((await members.GET(req('owner'), ctx({ id: a.ws.id }))).status).toBe(404);
+  const deleted = await seed('eliminado');
+  await db.update(s.workspaces).set({ deletedAt: new Date() }).where(eq(s.workspaces.id, deleted.ws.id));
+  expect((await table.GET(req('superadmin'), ctx({ tableId: deleted.t.id }))).status).toBe(404);
+  expect((await members.GET(req('superadmin'), ctx({ id: deleted.ws.id }))).status).toBe(404);
+});
+
+it('impide consultar tablas internas o vistas ajenas desde la API estructurada de BI', async () => {
+  const run = (tableOrView: string) => query.POST(req('editor', 'POST', {
+    queryConfig: { tableOrView, metrics: [{ aggregation: 'count' }] },
+  }));
+  expect((await run('workspace_members')).status).toBe(403);
+  expect((await run('public."api_tokens"')).status).toBe(403);
+  expect((await run('bi_views.tbl_ajeno_' + b.t.id.slice(0, 8))).status).toBe(404);
+  expect((await run('ventas v')).status).toBe(400);
+});
+
+it.each(roles)('%s puede leer y solo editor o superior escribe filas, campos y vistas compartidas', async who => {
+  const db = state.database!.db;
+  const [t] = await db.insert(s.tables).values({ baseId: a.base.id, name: who }).returning();
+  const target = ctx({ tableId: t.id });
+  try {
+    for (const route of [rows, fields, views]) {
+      expect((await route.GET(req(who), target)).status).toBe(200);
+    }
+    const expected = who === 'viewer' ? 403 : 201;
+    expect((await fields.POST(req(who, 'POST', { name: 'Texto' }), target)).status).toBe(expected);
+    const view = { name: 'Vista', config: { filters: [], sorts: [], hiddenFieldIds: [] } };
+    expect((await views.POST(req(who, 'POST', view), target)).status).toBe(expected);
+    const res = await rows.POST(req(who, 'POST', { Texto: 'dato' }), target);
+    expect(res.status).toBe(expected);
+    const item = ctx({ tableId: t.id, rowId: (await res.json()).id ?? randomUUID() });
+    expect((await row.DELETE(req(who, 'DELETE'), item)).status).toBe(who === 'viewer' ? 403 : 204);
+  } finally {
+    await db.delete(s.auditLogs).where(eq(s.auditLogs.tableId, t.id));
+    await db.delete(s.tables).where(eq(s.tables.id, t.id));
+  }
+});
+
+it('un propietario puede delegar y revocar la propiedad sin dejar el espacio sin dueño', async () => {
+  const target = ctx({ id: a.ws.id });
+  const assign = (role: string) => members.POST(req('owner', 'POST', { email: 'relevo@example.test', role }), target);
+  const added = await assign('owner');
+  expect(added.status).toBe(200);
+  const { member } = await added.json();
+  expect(member.role).toBe('owner');
+  expect((await assign('viewer')).status).toBe(200);
+  expect((await members.DELETE(req('admin', 'DELETE', undefined, '?memberId=' + member.id), target)).status).toBe(200);
+  expect((await members.POST(req('owner', 'POST', { email: 'owner@example.test', role: 'editor' }), target)).status).toBe(409);
+});
+
+it('un administrador crea una base y una tabla y restaura una copia solo en su espacio', async () => {
+  const base = { name: 'temporal', workspaceId: a.ws.id };
+  expect((await bases.POST(req('editor', 'POST', base))).status).toBe(403);
+  const created = await bases.POST(req('admin', 'POST', base));
+  expect(created.status).toBe(201);
+  const baseId = (await created.json()).id;
+  const body = { baseId, name: 'temporal' };
+  expect((await tables.POST(req('editor', 'POST', body))).status).toBe(403);
+  const result = await tables.POST(req('admin', 'POST', body));
+  expect(result.status).toBe(201);
+  const target = ctx({ tableId: (await result.json()).id });
+  const copy = await snapshots.POST(req('admin', 'POST', {}), target);
+  expect(copy.status).toBe(201);
+  const snap = ctx({ snapshotId: (await copy.json()).id });
+  expect((await restore.POST(req('admin', 'POST'), snap)).status).toBe(200);
+  expect((await table.DELETE(req('editor', 'DELETE'), target)).status).toBe(403);
+  expect((await table.DELETE(req('admin', 'DELETE'), target)).status).toBe(200);
+  const del = (who: string) => bases.DELETE(req(who, 'DELETE', undefined, '?id=' + baseId));
+  expect((await del('editor')).status).toBe(403);
+  expect((await del('admin')).status).toBe(200);
+});
+
+it('rechaza archivos con campo incompatible o borrado y no sirve HTML ni SVG en línea', async () => {
+  const db = state.database!.db;
+  const [f] = await db.insert(s.fields).values({ tableId: a.t.id, type: 'text', name: 'otro' }).returning();
+  expect((await upload.POST(req('editor', 'POST', form(a.row.id, f.id)))).status).toBe(404);
+  await db.update(s.fields).set({ type: 'attachment', deletedAt: new Date() }).where(eq(s.fields.id, f.id));
+  expect((await upload.POST(req('editor', 'POST', form(a.row.id, f.id)))).status).toBe(404);
+  for (const ext of ['html', 'svg']) {
+    expect((await upload.POST(req('editor', 'POST', form(a.row.id, a.f.id, 'f.' + ext)))).status).toBe(400);
+  }
+});
+
+it('no expone el catálogo a cuentas externas ni operaciones administrativas a tokens', async () => {
+  for (const route of [workspaces, bases, tables]) {
+    expect(await (await route.GET(req('externo'))).json()).toEqual([]);
+  }
+  const target = ctx({ tableId: a.t.id });
+  expect((await hooks.GET(req('escritura'), target)).status).toBe(403);
+  expect((await audit.GET(req('escritura'))).status).toBe(403);
+  expect((await snapshots.POST(req('escritura', 'POST', {}), target)).status).toBe(403);
+  expect((await members.GET(req('escritura'), ctx({ id: a.ws.id }))).status).toBe(403);
+  expect((await attachment.GET(req('escritura'), ctx({ id: b.file.id }))).status).toBe(404);
 });
