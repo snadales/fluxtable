@@ -39,7 +39,9 @@ export async function middleware(req: NextRequest) {
     return new NextResponse(null, { status: 404 });
   }
   if (/^\/(?:p|api\/public)\//.test(pathname)) {
-    const allowed = /^\/(?:p|api\/public\/(?:views|attachments))\/[\w-]+$/.test(pathname);
+    const allowed = /^\/(?:p|api\/public\/(?:views|attachments))\/[\w-]+$/.test(pathname)
+      || /^\/p\/d\/[\w-]+$/.test(pathname)
+      || /^\/api\/public\/d\/[\w-]+\/cards\/[\w-]+$/.test(pathname);
     const response = req.method !== 'GET' ? new NextResponse(null, { status: 401 })
       : allowed ? NextResponse.next() : new NextResponse(null, { status: 404 });
     response.headers.set('Cache-Control', 'private, no-store');
