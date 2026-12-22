@@ -1,3 +1,5 @@
+import PublicDashboard from '@/app/p/d/[token]/page';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { createHash, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { NextRequest } from 'next/server';
@@ -202,5 +204,39 @@ it('el middleware solo abre GET en las dos rutas exactas y evita rastreo y refer
       expect((await middleware(new NextRequest(origin + path, { method }))).status).toBe(401);
     }
     expect((await middleware(new NextRequest(origin + path + '/extra'))).status).toBe(404);
+  }
+});
+
+it('renderiza solo los títulos, sin SQL, filtros, descripciones ni controles privados', async () => {
+  const { token, linkId } = await publish();
+  const page = () => PublicDashboard({ params: Promise.resolve({ token }), searchParams: Promise.resolve({}) });
+  const html = renderToStaticMarkup(await page());
+  expect(html).toContain('Solo lectura');
+  expect(html).toContain('Facturación');
+  expect(html).not.toMatch(/bi_views|Total|queryConfig|Angelo|Reservado|Serie|Editar|Compartir/);
+  await request('DELETE', { linkId });
+  await expect(page()).rejects.toThrow(/404/);
+});
+
+it('limita también las consultas agrupadas y retira tarjetas al marcar un campo sensible', async () => {
+  const [card] = await db().insert(s.biCards).values({
+    ...baseCard, chartType: 'table', queryConfigJson: {
+      tableOrView: config.tableOrView, dimensions: [{ field: 'canal' }],
+      metrics: [{ aggregation: 'count', field: '*', alias: 'Pedidos' }], limit: 10000,
+    },
+  }).returning();
+  const { token } = await publish('editor', [card.id]);
+  try {
+    await db().insert(s.records).values(Array.from({ length: 501 }, (_, i) =>
+      ({ tableId, data: { [channel]: 'Grupo ' + i } })));
+    const result = await (await get(token, card.id)).json();
+    expect(result.truncated).toBe(true);
+    expect(result.rows).toHaveLength(500);
+    expect(result.columns).toEqual(['canal', 'Pedidos']);
+    await db().update(s.fields).set({ options: { sensitive: true } }).where(eq(s.fields.id, channel));
+    expect((await get(token, card.id)).status).toBe(404);
+  } finally {
+    await db().update(s.fields).set({ options: {} }).where(eq(s.fields.id, channel));
+    await db().delete(s.biCards).where(eq(s.biCards.id, card.id));
   }
 });
