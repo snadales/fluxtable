@@ -26,6 +26,12 @@ export class BiViewsGenerator {
       .slice(0, 50);
   }
 
+  public static viewName(tableId: string, tableName: string) {
+    const safeTableId = tableId.replace(/-/g, '_');
+    const sanitizedName = this.sanitizeIdentifier(tableName) || `table_${safeTableId}`;
+    return `tbl_${sanitizedName}_${safeTableId.slice(0, 8)}`;
+  }
+
   /**
    * Genera la sentencia SQL de creación de vista tipada para una tabla de Baserow
    */
@@ -33,10 +39,8 @@ export class BiViewsGenerator {
     tableId: string,
     tableName: string,
     tableFields: Array<{ id: string; name: string; type: string }>
-  ): { viewName: string; createSql: string } {
-    const safeTableId = tableId.replace(/-/g, '_');
-    const sanitizedName = this.sanitizeIdentifier(tableName) || `table_${safeTableId}`;
-    const viewName = `tbl_${sanitizedName}_${safeTableId.slice(0, 8)}`;
+  ): { viewName: string; createSql: string; selectSql: string } {
+    const viewName = this.viewName(tableId, tableName);
 
     const columnExpressions: string[] = [
       `id AS row_id`,
@@ -81,15 +85,15 @@ export class BiViewsGenerator {
       }
     }
 
-    const createSql = `
-CREATE OR REPLACE VIEW bi_views."${viewName}" AS
+    const selectSql = `
 SELECT
   ${columnExpressions.join(',\n  ')}
 FROM public.records
-WHERE deleted_at IS NULL AND table_id = '${tableId}';
+WHERE deleted_at IS NULL AND table_id = '${tableId}'
     `.trim();
 
-    return { viewName, createSql };
+    const createSql = `CREATE OR REPLACE VIEW bi_views."${viewName}" AS\n${selectSql};`;
+    return { viewName, createSql, selectSql };
   }
 
   /**
