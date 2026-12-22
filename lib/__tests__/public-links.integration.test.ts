@@ -1,3 +1,5 @@
+import { middleware } from "@/middleware";
+import { GET } from "@/app/api/public/views/[token]/route";
 import { createHash, randomUUID } from 'node:crypto';
 import { NextRequest } from 'next/server';
 import { eq } from 'drizzle-orm';
@@ -90,4 +92,68 @@ it('rechaza opciones inválidas y proyecciones vacías', async () => {
   for (const body of [{ expiresInDays: 1 }, { fieldIds: [hidden] }, { allowExport: 'sí' }, { token: 'x' }]) {
     expect((await request('POST', body)).status).toBe(400);
   }
+});
+
+const rowId = randomUUID();
+function read(url: string, search = '') {
+  const token = url.slice(3);
+  return GET(new NextRequest('https://app.test/api/public/views/' + token + search), context({ token }));
+}
+
+it('aplica filtros v0, orden, porcentaje y la misma proyección en JSON, búsqueda y CSV', async () => {
+  const { url, link } = await publish({ allowAttachments: false });
+  const [extra] = await db().insert(s.fields).values({ tableId, name: 'Nueva', type: 'text' }).returning();
+  await db().insert(s.records).values([
+    { tableId, data: { [title]: 'Fuera', [amount]: 100 } },
+    { tableId, data: { [title]: '=1+1', [amount]: 3, [hidden]: 'confidencial' } },
+    { tableId, deletedAt: new Date(), data: { [title]: 'Borrada', [hidden]: 'confidencial' } },
+    { tableId, id: rowId, content: 'Privado', data: { [title]: 'María', [amount]: 45,
+      [hidden]: 'confidencial', [extra.id]: 'Secreto' } },
+  ]);
+  const response = await read(url);
+  expect(response.status).toBe(200);
+  expect(response.headers.get('cache-control')).toContain('no-store');
+  expect(response.headers.get('x-robots-tag')).toBe('noindex, nofollow');
+  expect(response.headers.get('referrer-policy')).toBe('no-referrer');
+  expect(await response.json()).toEqual({
+    name: 'Ventas', columns: ['Cliente', 'Avance'], rows: [['María', '45 %'], ['=1+1', '3 %']],
+    allowExport: true, showSearch: true, truncated: false,
+  });
+  expect((await (await read(url, '?q=confidencial')).json()).rows).toEqual([]);
+  expect((await (await read(url, '?q=Mar')).json()).rows).toEqual([['María', '45 %']]);
+  expect(await (await read(url, '?format=csv')).text()).toBe('"Cliente","Avance"\r\n"María","45 %"\r\n"\'=1+1","3 %"\r\n');
+  expect(await (await read(url, '?format=csv&q=secreto')).text()).toBe('"Cliente","Avance"\r\n');
+  const [stored] = await db().select().from(s.publicLinks).where(eq(s.publicLinks.id, link.id));
+  expect(stored).toMatchObject({ hits: 5, csvDownloads: 2 });
+});
+
+it('cierra el acceso al rotar, revocar o expirar y respeta interruptores y límite por enlace', async () => {
+  const { url, link } = await publish({ showSearch: false, allowExport: false });
+  expect((await read(url, '?format=csv')).status).toBe(404);
+  expect((await read(url, '?q=Mar')).status).toBe(400);
+  const rotated = await (await request('POST', { linkId: link.id })).json();
+  expect((await read(url)).status).toBe(404);
+  expect((await read(rotated.url)).status).toBe(200);
+  await db().update(s.publicLinks).set({ windowHits: 120 }).where(eq(s.publicLinks.id, link.id));
+  expect((await read(rotated.url)).status).toBe(429);
+  const fresh = await publish();
+  expect((await read(fresh.url)).status).toBe(200);
+  await request('DELETE', { linkId: link.id });
+  expect((await read(rotated.url)).status).toBe(404);
+  await db().update(s.publicLinks).set({ expiresAt: new Date(0) }).where(eq(s.publicLinks.id, fresh.link.id));
+  expect((await read(fresh.url)).status).toBe(404);
+  expect((await read('/p/x')).status).toBe(404);
+});
+
+it('rechaza escrituras aun con sesión y solo abre las rutas públicas previstas', async () => {
+  for (const prefix of ['/p/', '/api/public/views/', '/api/public/attachments/']) {
+    for (const method of ['POST', 'PUT', 'PATCH', 'DELETE', 'HEAD']) {
+      const res = await middleware(new NextRequest('https://app.test' + prefix + 'x', {
+        method, headers: { cookie: 'fluxtable_session=editor' },
+      }));
+      expect(res.status).toBe(401);
+    }
+  }
+  expect((await middleware(new NextRequest('https://app.test/api/public/otra/x'))).status).toBe(404);
+  expect((await middleware(new NextRequest('https://app.test/api/database/views/x/public'))).status).toBe(401);
 });
