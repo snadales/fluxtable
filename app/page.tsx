@@ -234,7 +234,7 @@ export default function HomePage() {
   // Tablas dinámicas y tabla activa
   const [currentBaseId, setCurrentBaseId] = useState<string>('282');
   const [currentTableId, setCurrentTableId] = useState<string>('865');
-  const [tableAccess, setTableAccess] = useState<{ id: string; role: string | null }>();
+  const [tableAccess, setTableAccess] = useState<{ id: string; role: string | null; canPublish: boolean }>();
   const tableRole = tableAccess?.id === currentTableId ? tableAccess.role : null;
   const canManage = tableRole === 'admin' || tableRole === 'owner';
   const canEdit = canManage || tableRole === 'editor';
@@ -372,7 +372,8 @@ export default function HomePage() {
       try {
         const fieldsRes = await fetch(`/api/database/fields/table/${targetId}`);
         if (request !== dataRequest.current) return;
-        setTableAccess({ id: targetId, role: fieldsRes.ok ? fieldsRes.headers.get('X-Workspace-Role') : null });
+        setTableAccess({ id: targetId, role: fieldsRes.ok ? fieldsRes.headers.get('X-Workspace-Role') : null,
+          canPublish: fieldsRes.ok && fieldsRes.headers.get('X-Can-Publish') === 'true' });
         if (fieldsRes.ok) {
           const fData = await fieldsRes.json();
           if (request !== dataRequest.current) return;
@@ -1476,7 +1477,7 @@ export default function HomePage() {
                     {savedGrid.selected?.id === view.id && <Check className="h-4 w-4 text-accent" />}
                   </button>
                 ))}
-                <ViewActions grid={savedGrid} canEdit={canEdit} menu close={() => setPanel(null)} />
+                <ViewActions grid={savedGrid} canEdit={canEdit} canPublish={tableAccess?.canPublish} menu close={() => setPanel(null)} />
 
                 {/* Vista 1: Todos los Servicios */}
                 <button

@@ -54,7 +54,7 @@ for (const role of ['editor', 'viewer']) {
           { id: 'importe', name: 'Importe', type: 'number' }],
         '/api/database/rows/table/865': { results: [{ id: 'a', Cliente: 'María', Importe: 5 }, { id: 'b', Cliente: 'Luis', Importe: 4 }] },
       };
-      return route.fulfill({ json: data[pathname] ?? [], headers: { 'X-Workspace-Role': role, 'X-View-User': role } });
+      return route.fulfill({ json: data[pathname] ?? [], headers: { 'X-Workspace-Role': role, 'X-Can-Publish': String(role === 'editor'), 'X-View-User': role } });
     });
     await page.goto('/t/865');
     await expect(page).toHaveURL(/\/v\/ventas$/);

@@ -8,6 +8,7 @@ type Props = {
   grid: ReturnType<typeof useSavedGridViews>;
   canEdit: boolean;
   menu?: boolean;
+  canPublish?: boolean;
   close: () => void;
 };
 
@@ -19,7 +20,7 @@ function editedAt(date: string) {
   return 'el ' + new Date(date).toLocaleDateString('es-CL');
 }
 
-export function ViewActions({ grid, canEdit, menu, close }: Props) {
+export function ViewActions({ grid, canEdit, canPublish, menu, close }: Props) {
   const { selected: view, saving, conflict, latest } = grid;
   const [compare, setCompare] = useState(false);
   const personal = view?.scope === 'personal';
@@ -70,7 +71,7 @@ export function ViewActions({ grid, canEdit, menu, close }: Props) {
         {view.updatedAt && <span className="block">Editada por {view.editorName ?? 'el equipo'} {editedAt(view.updatedAt)}</span>}
       </p>}
       {saveAs}
-      {view && !personal && canEdit && <PublicLinks key={view.id} id={view.id} name={view.name} modified={grid.modified || conflict} />}
+      {view && !personal && canEdit && canPublish && <PublicLinks key={view.id} id={view.id} name={view.name} modified={grid.modified || conflict} />}
       {view && <>
         <button onClick={() => create(personal || !canEdit ? 'personal' : 'shared', true)}>Duplicar vista guardada</button>
         {editable && <button onClick={() => {

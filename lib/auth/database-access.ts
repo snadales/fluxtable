@@ -112,7 +112,7 @@ export async function tableAccess(user: User, rawTableId: string, minimum: Works
   if (!role) return user.isApiToken ? forbidden() : missing();
   if (!hasRole(role, minimum)) return forbidden();
   return {
-    authenticated: true as const, tableId: table.id, workspaceId: table.workspaceId, role,
+    authenticated: true as const, tableId: table.id, workspaceId: table.workspaceId, role, membershipRole: table.role,
     actor: actorFromIdentity(user),
   };
 }

@@ -4,7 +4,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { db, schema } from '@/db';
 import { requireAuth } from '@/lib/auth/auth-guard';
-import { isUuid, tableAccess } from '@/lib/auth/database-access';
+import { hasRole, isUuid, tableAccess } from '@/lib/auth/database-access';
 import { activeViewLink, linkSettings, publicHeaders, switches, viewDefinition } from '@/lib/public/view';
 import { attachmentOrigin } from '@/lib/public/origin';
 
@@ -29,9 +29,10 @@ async function manage(req: NextRequest, { params }: Context) {
   const [view] = await db.select().from(views).where(and(eq(views.id, viewId), eq(views.scope, 'shared')));
   if (!view) return missing();
   // Publicar requiere membresía incluso si el usuario administra la instalación.
-  const member = auth.user.role === 'superadmin' ? { ...auth.user, role: 'member' } : auth.user;
-  const access = await tableAccess(member, view.tableId, 'editor');
+  const access = await tableAccess(auth.user, view.tableId, 'editor');
   if (!access.authenticated) return access.response;
+  if (!access.membershipRole) return missing();
+  if (!hasRole(access.membershipRole, 'editor')) return reply({ error: 'Se requiere permiso de edición.' }, 403);
   const scope = and(activeViewLink(), eq(links.resourceId, viewId));
   const summary = {
     id: links.id, createdAt: links.createdAt, expiresAt: links.expiresAt, hits: links.hits,
@@ -67,10 +68,11 @@ async function manage(req: NextRequest, { params }: Context) {
   const { expiresInDays, hiddenFieldIds, fieldIds, updatedAt, ...options } = input.data;
   if (updatedAt && updatedAt !== view.updatedAt.toISOString()) return reply({ error: 'La vista cambió. Vuelve a abrir el diálogo.' }, 409);
   const definition = await viewDefinition(view);
+  const allowAttachments = options.allowAttachments !== false && !!attachmentOrigin();
   const settings = linkSettings.safeParse({
-    allowExport: true, allowAttachments: true, showSearch: true, ...options,
+    allowExport: true, showSearch: true, ...options, allowAttachments,
     fieldIds: definition?.visible.filter(f => !hiddenFieldIds.includes(f.id) &&
-      (!fieldIds || fieldIds.includes(f.id)) && (options.allowAttachments !== false || f.type !== 'attachment')).map(f => f.id),
+      (!fieldIds || fieldIds.includes(f.id)) && (allowAttachments || f.type !== 'attachment')).map(f => f.id),
   });
   if (!settings.success) return reply({ error: 'Revisa los filtros y elige al menos una columna visible.' }, 400);
   const [link] = await db.insert(links).values({

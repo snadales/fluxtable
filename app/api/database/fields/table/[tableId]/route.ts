@@ -2,7 +2,7 @@ import { validFieldOptions } from '@/lib/field-conversion';
 import { NextRequest, NextResponse } from 'next/server';
 import { db, schema } from '@/db';
 import { eq, and, isNull } from 'drizzle-orm';
-import { authorizeTable } from '@/lib/auth/database-access';
+import { authorizeTable, hasRole } from '@/lib/auth/database-access';
 import { fieldPolicy } from '@/lib/record-policy';
 
 interface RouteContext {
@@ -22,7 +22,10 @@ export async function GET(req: NextRequest, context: RouteContext) {
       .where(and(eq(schema.fields.tableId, tableId as any), isNull(schema.fields.deletedAt)))
       .orderBy(schema.fields.order);
 
-    return NextResponse.json(tableFields, { headers: { 'X-Workspace-Role': access.role } });
+    const publish = access.actor.actorType === 'user' && access.membershipRole && hasRole(access.membershipRole, 'editor');
+    return NextResponse.json(tableFields, { headers: {
+      'X-Workspace-Role': access.role, 'X-Can-Publish': String(!!publish),
+    } });
   } catch (err: any) {
     console.error('Error listando campos:', err);
     return NextResponse.json({ error: 'Error interno del servidor' }, { status: 500 });

@@ -1,6 +1,8 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   output: 'standalone',
+  // Tokens y firmas de descarga forman parte de la URL.
+  logging: { incomingRequests: { ignore: [/^\/(?:p|api\/public)\//] } },
   reactStrictMode: true,
   skipTrailingSlashRedirect: true,
   poweredByHeader: false, // Ocultar cabecera 'X-Powered-By: Next.js' (fingerprint defense)

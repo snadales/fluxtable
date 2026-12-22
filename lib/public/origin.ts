@@ -3,7 +3,7 @@ function httpsOrigin(value?: string) {
   if (!value) return;
   try {
     const url = new URL(value);
-    if (url.protocol === 'https:' && url.href === url.origin + '/') return url;
+    if (url.protocol === 'https:' && !url.hostname.endsWith('.') && url.href === url.origin + '/') return url;
   } catch { /* Configuración inválida: no servir adjuntos. */ }
 }
 

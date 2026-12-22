@@ -34,6 +34,8 @@ async function publish(body = {}) {
 }
 
 beforeAll(async () => {
+  vi.stubEnv('FLUXTABLE_PUBLIC_ORIGIN', 'https://app.test');
+  vi.stubEnv('FLUXTABLE_PUBLIC_ATTACHMENTS_ORIGIN', 'https://archivos.test');
   state.database = await createTestDb();
   const [ws] = await db().insert(s.workspaces).values({ slug: 'uno', name: 'Uno' }).returning();
   const [base] = await db().insert(s.bases).values({ workspaceId: ws.id, name: 'Base' }).returning();
@@ -172,8 +174,8 @@ it('liga el adjunto a dominio, enlace, fila y campo vigentes y nunca sirve SVG i
     mimeType: 'image/png', isImage: true, fileSize: 30,
   });
   const { url, link } = await publish({ fieldIds: [title, file] });
-  vi.stubEnv('FLUXTABLE_PUBLIC_ORIGIN', 'https://app.test');
   vi.stubEnv('FLUXTABLE_PUBLIC_ATTACHMENTS_ORIGIN', 'https://app.test');
+  expect((await request('POST', { fieldIds: [file] })).status).toBe(400);
   expect(await (await read(url)).text()).not.toContain('prueba.svg');
   vi.stubEnv('FLUXTABLE_PUBLIC_ATTACHMENTS_ORIGIN', 'https://archivos.test');
   const data = await (await read(url, '?q=prueba.svg')).json();
