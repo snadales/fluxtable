@@ -636,11 +636,14 @@ export default function HomePage() {
   const dashboardTabId = useDashboardStore(s => s.activeTabId);
   const [initialized, setInitialized] = useState(false);
   const restoring = React.useRef(false);
+  // El store puede notificar cambios antes de que React aplique pendingPath al volver atrás.
+  const restoringDashboard = React.useRef(false);
   const restore = React.useRef(() => {});
   restore.current = () => {
     restoring.current = true;
     const path = location.pathname + location.search;
     const parts = location.pathname.split('/');
+    restoringDashboard.current = parts[1] === 'd';
     setPanel(null);
     setNotice('');
     setSelectedRecord(null);
@@ -654,6 +657,7 @@ export default function HomePage() {
         const store = useDashboardStore.getState();
         const tab = dashboardTab(store.activeDashboard?.tabs ?? [], new URLSearchParams(location.search).get('tab'));
         if (tab) store.setActiveTab(tab.id);
+        restoringDashboard.current = false;
         setPendingPath(null);
       });
     } else {
@@ -709,7 +713,7 @@ export default function HomePage() {
   }, [pendingPath, savedGrid, isLoading, loadedTable, currentTableId, rows, showOperations, columns]);
 
   useEffect(() => {
-    if (pendingPath || !initialized) return;
+    if (restoringDashboard.current || pendingPath || !initialized) return;
     const replace = restoring.current;
     if (viewMode === 'analytics' || user.role === 'shared') {
       if (!dashboard || dashboardLoading) return;
