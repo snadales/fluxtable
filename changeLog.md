@@ -2,6 +2,17 @@
 
 ---
 
+## [2026-12-22] Enlaces públicos gestionables con token de API (snadales/fluxtable#74)
+
+- **Intención:** Poder automatizar la creación, listado, regeneración y revocación de enlaces públicos de vistas y dashboards.
+- **Cambios realizados:**
+  - `app/api/database/views/[viewId]/public/route.ts` y `app/api/bi/dashboards/[id]/public/route.ts`: se elimina el 403 «Se requiere una sesión». Un token con escritura sobre la tabla (vistas) o sobre todo el workspace (dashboards) puede gestionar enlaces; solo lectura, otro workspace o sin acceso a la tabla reciben 403. Las sesiones mantienen sus reglas (editor/admin/owner).
+  - `lib/public/audit.ts`: cada creación, regeneración y revocación se registra en `audit_logs` con el usuario o token, sin token público ni huella.
+  - Sin cambios de esquema ni migración. La huella SHA-256, caducidad, revocación y columnas sensibles no cambian; el token público solo se ve al crearlo.
+  - Pruebas en `lib/__tests__/public-links.integration.test.ts` y `public-dashboard.integration.test.ts`; documentación en `docs/enlaces_publicos.md`.
+
+---
+
 ## [2026-12-22] Rediseño UX (fases 0–6) y seguridad (#64, #65–#72)
 
 - **Intención:** Mejorar la navegación, el trabajo con vistas y campos, la publicación de datos y la experiencia móvil, con autorización por recurso y rol.

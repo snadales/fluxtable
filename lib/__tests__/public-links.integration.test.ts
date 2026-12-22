@@ -20,10 +20,11 @@ const db = () => state.database!.db;
 const viewId = randomUUID(), tableId = randomUUID(), other = randomUUID();
 const title = randomUUID(), hidden = randomUUID(), amount = randomUUID(), file = randomUUID();
 const context = <T>(params: T) => ({ params: Promise.resolve(params) });
-const apiKey = randomUUID();
+const apiKey = randomUUID(), readKey = randomUUID(), foreignKey = randomUUID(), limitedKey = randomUUID();
 function request(method: 'POST' | 'GET' | 'DELETE', body?: unknown, who = 'editor', id = viewId) {
+  const keys: Record<string, string> = { api: apiKey, lectura: readKey, ajeno: foreignKey, limitado: limitedKey };
   return manage[method](new NextRequest('https://app.test/api/database/views/' + id + '/public', {
-    method, body: JSON.stringify(body), headers: who === 'api' ? { authorization: 'Bearer ' + apiKey }
+    method, body: JSON.stringify(body), headers: who in keys ? { authorization: 'Bearer ' + keys[who] }
       : { cookie: 'fluxtable_session=' + who },
   }), context({ viewId: id }));
 }
@@ -62,8 +63,15 @@ beforeAll(async () => {
       await db().insert(s.workspaceMembers).values({ userId: user.id, workspaceId: ws.id, role });
     }
   }
-  await db().insert(s.apiTokens).values({ name: 'API', workspaceId: ws.id, prefix: apiKey.slice(0, 8),
-    tokenHash: createHash('sha256').update(apiKey).digest('hex'), permissions: { mode: 'read_write', tables: 'all' } });
+  const [outside] = await db().insert(s.workspaces).values({ slug: 'dos', name: 'Dos' }).returning();
+  const token = (name: string, key: string, workspaceId: string, permissions: Record<string, unknown>) => ({
+    name, workspaceId, prefix: key.slice(0, 8), permissions, tokenHash: createHash('sha256').update(key).digest('hex') });
+  await db().insert(s.apiTokens).values([
+    token('API', apiKey, ws.id, { mode: 'read_write', tables: 'all' }),
+    token('Lectura', readKey, ws.id, { mode: 'read', tables: 'all' }),
+    token('Ajeno', foreignKey, outside.id, { mode: 'read_write', tables: 'all' }),
+    token('Limitado', limitedKey, ws.id, { mode: 'read_write', tables: [randomUUID()] }),
+  ]);
 }, 30000);
 afterAll(async () => { vi.unstubAllEnvs(); await state.database?.client.close(); });
 
@@ -86,12 +94,46 @@ it.each(['owner', 'admin', 'editor'])('%s crea, lista, rota y revoca sin recuper
   expect((await request('POST', target, role)).status).toBe(404);
 });
 
-it.each([['viewer', 403], ['externo', 404], ['shared', 403], ['api', 403], ['superadmin', 404], ['nadie', 401]] as const)(
+it.each([['viewer', 403], ['externo', 404], ['shared', 403], ['lectura', 403], ['ajeno', 403], ['limitado', 403], ['superadmin', 404], ['nadie', 401]] as const)(
   'deniega la gestión a %s', async (role, status) => {
     for (const method of ['GET', 'POST', 'DELETE'] as const) {
       expect((await request(method, method === 'GET' ? undefined : {}, role)).status).toBe(status);
     }
   });
+
+it('un token con escritura crea, lista, rota y revoca; ve la URL solo al crearla y queda auditado', async () => {
+  const res = await request('POST', { expiresInDays: 30 }, 'api');
+  expect(res.status).toBe(201);
+  const { link, url } = await res.json();
+  const [stored] = await db().select().from(s.publicLinks).where(eq(s.publicLinks.id, link.id));
+  expect(stored.tokenHash).toBe(createHash('sha256').update(url.slice(3)).digest('hex'));
+  expect(stored.createdBy).toBeNull();
+  const listing = await (await request('GET', undefined, 'api')).text();
+  expect(listing).not.toContain(url.slice(3));
+  expect(listing).not.toContain(stored.tokenHash);
+  const { url: rotated } = await (await request('POST', { linkId: link.id }, 'api')).json();
+  expect(rotated).not.toBe(url);
+  expect((await request('DELETE', { linkId: link.id }, 'api')).status).toBe(204);
+  const logs = await db().select().from(s.auditLogs).where(eq(s.auditLogs.recordId, link.id));
+  expect(logs.map(l => l.action).sort()).toEqual(['create', 'delete', 'update']);
+  expect(logs.every(l => l.actorType === 'api_token' && l.tableId === tableId)).toBe(true);
+  expect(JSON.stringify(logs)).not.toContain(url.slice(3));
+  expect(JSON.stringify(logs)).not.toContain(stored.tokenHash);
+});
+
+it('un token no gestiona enlaces de una vista de otro workspace ni ve los de otros', async () => {
+  const { link } = await publish();
+  expect((await request('DELETE', { linkId: link.id }, 'ajeno')).status).toBe(403);
+  expect((await request('GET', undefined, 'ajeno')).status).toBe(403);
+});
+
+it('audita al usuario con sesión que crea y revoca', async () => {
+  const { link } = await publish({}, );
+  await request('DELETE', { linkId: link.id });
+  const logs = await db().select().from(s.auditLogs).where(eq(s.auditLogs.recordId, link.id));
+  expect(logs.map(l => l.actorType)).toEqual(['user', 'user']);
+  expect(logs[0].actorEmail).toBe('editor@example.test');
+});
 
 it('rechaza opciones inválidas y proyecciones vacías', async () => {
   for (const body of [{ expiresInDays: 1 }, { fieldIds: [hidden] }, { allowExport: 'sí' }, { token: 'x' }]) {

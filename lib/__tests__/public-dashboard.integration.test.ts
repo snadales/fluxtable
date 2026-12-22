@@ -26,10 +26,11 @@ const config = {
 const baseCard = { dashboardId: id, sourceType: 'local_baserow', chartType: 'kpi', code: 'K1',
   name: 'Facturación', queryConfigJson: config } as const;
 const origin = 'https://app.test';
+const keys: Record<string, string> = { api: key, lectura: randomUUID(), ajeno: randomUUID(), limitado: randomUUID() };
 function request(method: 'GET' | 'POST' | 'DELETE', body?: unknown, role = 'editor', dashboardId = id) {
   return manage[method](new NextRequest(origin + '/api/bi/dashboards/' + dashboardId + '/public', {
     method, body: JSON.stringify(body),
-    headers: role === 'api' ? { authorization: 'Bearer ' + key } : { cookie: 'fluxtable_session=' + role },
+    headers: role in keys ? { authorization: 'Bearer ' + keys[role] } : { cookie: 'fluxtable_session=' + role },
   }), { params: Promise.resolve({ id: dashboardId }) });
 }
 function get(token: string, cardId: string = local, search = '') {
@@ -99,17 +100,37 @@ beforeAll(async () => {
       await db().insert(s.dashboardShares).values({ dashboardId: id, email: user.email, role: 'propietario' });
     }
   }
-  await db().insert(s.apiTokens).values({ name: 'API', workspaceId: ws.id, prefix: key.slice(0, 8),
-    tokenHash: createHash('sha256').update(key).digest('hex'), permissions: { mode: 'read_write', tables: 'all' } });
+  const token = (name: string, k: string, workspaceId: string, permissions: Record<string, unknown>) => ({
+    name, workspaceId, prefix: k.slice(0, 8), permissions, tokenHash: createHash('sha256').update(k).digest('hex') });
+  await db().insert(s.apiTokens).values([
+    token('API', keys.api, ws.id, { mode: 'read_write', tables: 'all' }),
+    token('Lectura', keys.lectura, ws.id, { mode: 'read', tables: 'all' }),
+    token('Ajeno', keys.ajeno, outside.id, { mode: 'read_write', tables: 'all' }),
+    token('Limitado', keys.limitado, ws.id, { mode: 'read_write', tables: [randomUUID()] }),
+  ]);
 }, 30000);
 afterAll(async () => { await state.test?.client.close(); });
 
-it.each([['viewer', 403], ['shared', 403], ['externo', 404], ['superadmin', 404], ['api', 403], ['nadie', 401]] as const)(
+it.each([['viewer', 403], ['shared', 403], ['externo', 404], ['superadmin', 404], ['lectura', 403], ['ajeno', 403], ['limitado', 403], ['nadie', 401]] as const)(
   'impide a %s gestionar enlaces incluso con permisos de dashboard', async (role, status) => {
     for (const method of ['GET', 'POST', 'DELETE'] as const) {
       expect((await request(method, undefined, role)).status).toBe(status);
     }
   });
+
+it('un token con escritura publica, rota y revoca; queda auditado sin el token', async () => {
+  const { linkId, token } = await publish('api');
+  const [stored] = await db().select().from(s.publicLinks).where(eq(s.publicLinks.id, linkId));
+  expect(stored.createdBy).toBeNull();
+  const list = await (await request('GET', undefined, 'api')).text();
+  expect(list).not.toContain(token);
+  expect((await request('POST', { linkId }, 'api')).status).toBe(200);
+  expect((await request('DELETE', { linkId }, 'api')).status).toBe(204);
+  const logs = await db().select().from(s.auditLogs).where(eq(s.auditLogs.recordId, linkId));
+  expect(logs.map(l => l.action).sort()).toEqual(['create', 'delete', 'update']);
+  expect(logs.every(l => l.actorType === 'api_token')).toBe(true);
+  expect(JSON.stringify(logs)).not.toContain(token);
+});
 
 it.each(['editor', 'admin', 'owner'])('%s publica, rota y revoca solo en su dashboard', async role => {
   const { linkId, token } = await publish(role);
