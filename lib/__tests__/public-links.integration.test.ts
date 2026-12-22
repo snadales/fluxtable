@@ -1,3 +1,4 @@
+import { GET as download } from "@/app/api/public/attachments/[id]/route";
 import { middleware } from "@/middleware";
 import { GET } from "@/app/api/public/views/[token]/route";
 import { createHash, randomUUID } from 'node:crypto';
@@ -156,4 +157,56 @@ it('rechaza escrituras aun con sesión y solo abre las rutas públicas previstas
   }
   expect((await middleware(new NextRequest('https://app.test/api/public/otra/x'))).status).toBe(404);
   expect((await middleware(new NextRequest('https://app.test/api/database/views/x/public'))).status).toBe(401);
+});
+
+vi.mock('@/lib/storage', () => ({ defaultStorage: { read: async () => Buffer.from('<svg onload="alert(1)"/>') } }));
+
+it('liga el adjunto a dominio, enlace, fila y campo vigentes y nunca sirve SVG inline', async () => {
+  const id = randomUUID();
+  const recordId = randomUUID();
+  await db().insert(s.records).values({ tableId, id: recordId, data: { [hidden]: 'confidencial', [title]: 'Archivo público' } });
+  await db().insert(s.recordAttachments).values({
+    id, recordId, fieldId: file, filename: 'prueba.svg', safeFilename: 'interno.svg', storagePath: 'ruta-privada',
+    mimeType: 'image/png', isImage: true, fileSize: 30,
+  });
+  const { url, link } = await publish({ fieldIds: [title, file] });
+  vi.stubEnv('FLUXTABLE_PUBLIC_ORIGIN', 'https://app.test');
+  vi.stubEnv('FLUXTABLE_PUBLIC_ATTACHMENTS_ORIGIN', 'https://app.test');
+  expect(await (await read(url)).text()).not.toContain('prueba.svg');
+  vi.stubEnv('FLUXTABLE_PUBLIC_ATTACHMENTS_ORIGIN', 'https://archivos.test');
+  const data = await (await read(url, '?q=prueba.svg')).json();
+  expect(data.rows).toEqual([['Archivo público', [{ name: 'prueba.svg', url: expect.any(String) }]]]);
+  const signed = data.rows[0][1][0].url;
+  expect(signed).toMatch(/^https:\/\/archivos.test\/api\/public\/attachments\//);
+  expect(signed).not.toContain(url.slice(3));
+  expect(JSON.stringify(data)).not.toContain('ruta-privada');
+  const get = (path = signed) => download(new NextRequest(path), context({ id }));
+  const ok = await get();
+  expect(ok.status).toBe(200);
+  expect(ok.headers.get('content-disposition')).toMatch(/^attachment/);
+  expect(ok.headers.get('content-type')).toBe('application/octet-stream');
+  expect(ok.headers.get('cache-control')).toContain('no-store');
+  expect((await get(signed.replace('archivos.test', 'app.test'))).status).toBe(404);
+  expect((await get(signed + '0')).status).toBe(404);
+  const clock = Date.now();
+  vi.spyOn(Date, 'now').mockReturnValue(clock + 601000);
+  try { expect((await get()).status).toBe(404); } finally { vi.restoreAllMocks(); }
+  await db().update(s.records).set({ data: {} }).where(eq(s.records.id, recordId));
+  expect((await get()).status).toBe(404);
+  await db().update(s.records).set({ data: { [hidden]: 'confidencial' } }).where(eq(s.records.id, recordId));
+  const [view] = await db().select().from(s.views).where(eq(s.views.id, viewId));
+  await db().update(s.views).set({ config: { ...view.config, hiddenFieldIds: [file, hidden] } }).where(eq(s.views.id, viewId));
+  expect((await get()).status).toBe(404);
+  await db().update(s.views).set({ config: view.config }).where(eq(s.views.id, viewId));
+  const denied = await publish({ allowAttachments: false });
+  expect(await (await read(denied.url)).text()).not.toContain('prueba.svg');
+  expect((await get(signed.replace(link.id, denied.link.id))).status).toBe(404);
+  const rotated = await (await request('POST', { linkId: link.id })).json();
+  expect((await get()).status).toBe(404);
+  const current = (await (await read(rotated.url, '?q=prueba.svg')).json()).rows[0][1][0].url;
+  expect((await get(current)).status).toBe(200);
+  await request('DELETE', { linkId: link.id });
+  expect((await get(current)).status).toBe(404);
+  const [stored] = await db().select().from(s.publicLinks).where(eq(s.publicLinks.id, link.id));
+  expect(stored.attachmentDownloads).toBe(2);
 });

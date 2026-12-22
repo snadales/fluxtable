@@ -1,12 +1,14 @@
 import { createHash } from 'node:crypto';
-import { and, asc, eq, isNull, sql, type SQL } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, sql, type SQL } from 'drizzle-orm';
 import { db, schema } from '@/db';
+import { attachmentOrigin } from './origin';
+import { publicAttachmentUrl, validAttachmentUrl } from '@/lib/storage/attachment-url';
 import { queryGrid } from '@/lib/grid-query';
 import { evaluateFormula } from '@/lib/formula';
 import { isUuid } from '@/lib/auth/database-access';
 import { activeViewLink, linkSettings, viewDefinition, type Field } from './view';
 
-const { publicLinks: links, tables, bases, workspaces, views, records } = schema;
+const { publicLinks: links, tables, bases, workspaces, views, records, recordAttachments: attachments } = schema;
 const maxRows = 5000;
 const limit = 120;
 const missing = { status: 404 } as const;
@@ -35,8 +37,9 @@ async function acquire(identifier: SQL) {
   if (!definition) return missing;
   const settings = options.data;
   const allowed = new Set(settings.fieldIds);
+  const filesEnabled = settings.allowAttachments && !!attachmentOrigin();
   const visible = definition.visible.filter(f => allowed.has(f.id) &&
-    (f.type !== 'attachment' || settings.allowAttachments));
+    (f.type !== 'attachment' || filesEnabled));
   if (!visible.length) return missing;
   return { status: 200, link, settings, view, ...definition, visible } as const;
 }
@@ -69,17 +72,36 @@ export function cellText(cell: Cell) {
   return typeof cell === 'string' ? cell : cell.map(f => f.name).join(', ');
 }
 
+async function filesFor(access: Access, rowIds: string[]) {
+  const files = new Map<string, PublicFile[]>();
+  const origin = attachmentOrigin();
+  const fieldIds = access.visible.filter(f => f.type === 'attachment').map(f => f.id);
+  if (!origin || !fieldIds.length || !rowIds.length) return files;
+  const metadata = await db.select({
+    id: attachments.id, recordId: attachments.recordId, fieldId: attachments.fieldId, name: attachments.filename,
+  }).from(attachments).where(and(inArray(attachments.fieldId, fieldIds), inArray(attachments.recordId, rowIds)))
+    .orderBy(asc(attachments.id));
+  for (const file of metadata) {
+    const key = file.recordId + ':' + file.fieldId;
+    const group = files.get(key) ?? [];
+    group.push({ name: file.name, url: publicAttachmentUrl(file, access.link, origin) });
+    files.set(key, group);
+  }
+  return files;
+}
+
 async function project(access: Access, q: string, recordId?: string) {
   const { view, all, visible, config } = access;
   const source = await db.select({ id: records.id, data: records.data }).from(records)
     .where(and(eq(records.tableId, view.tableId), isNull(records.deletedAt), recordId ? eq(records.id, recordId) : undefined))
     .orderBy(asc(records.order), asc(records.id)).limit(maxRows + 1);
   const filtered = queryGrid(source.slice(0, maxRows), all, config.filters, config.sorts, '');
+  const files = await filesFor(access, filtered.map(r => r.id));
   const searches = [config.search, q].filter((s): s is string => !!s?.trim()).map(s => s.toLowerCase());
   const names = Object.fromEntries(visible.map(f => [f.name, f.id]));
   const rows = filtered.map(({ id, data }) => {
     const cells = visible.map((field): Cell => {
-      if (field.type === 'attachment') return [];
+      if (field.type === 'attachment') return files.get(id + ':' + field.id) ?? [];
       if (field.type === 'formula' && typeof field.options.formulaExpression === 'string') {
         const inputs = Object.fromEntries(visible.filter(f => f.type !== 'attachment').map(f => [f.id, data[f.id]]));
         return display(field, evaluateFormula(field.options.formulaExpression, inputs, names).value);
@@ -114,4 +136,24 @@ export function asCsv(data: { columns: string[]; rows: Cell[][] }) {
     return '"' + prefix + text.replaceAll('"', '""') + '"';
   }
   return '\ufeff' + [data.columns, ...data.rows].map(row => row.map(quote).join(',')).join('\r\n') + '\r\n';
+}
+
+export async function resolveFile(id: string, params: URLSearchParams) {
+  const linkId = params.get('link');
+  if (!isUuid(id) || !isUuid(linkId) || params.getAll('link').length !== 1) return missing;
+  const access = await acquire(eq(links.id, linkId));
+  if (access.status !== 200) return access;
+  const [file] = await db.select().from(attachments).where(eq(attachments.id, id));
+  if (!file || !validAttachmentUrl(file, params, access.link.tokenHash) ||
+      !access.visible.some(f => f.id === file.fieldId && f.type === 'attachment')) return missing;
+  // Incluso una firma intacta pierde validez al cambiar los filtros o la búsqueda guardada.
+  const { rows } = await project(access, '', file.recordId);
+  if (!rows.length) return missing;
+  return { status: 200, file, link: access.link } as const;
+}
+
+export async function countDownload(link: Access['link']) {
+  const [current] = await db.update(links).set({ attachmentDownloads: sql`${links.attachmentDownloads} + 1` })
+    .where(and(activeViewLink(), eq(links.tokenHash, link.tokenHash))).returning({ id: links.id });
+  return !!current;
 }

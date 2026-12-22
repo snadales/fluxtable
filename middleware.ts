@@ -1,3 +1,4 @@
+import { attachmentOrigin } from '@/lib/public/origin';
 import { NextRequest, NextResponse } from 'next/server';
 import { authenticateRequest, isPublicApiPath } from '@/lib/auth/auth-guard';
 import { getSessionConfig } from '@/lib/auth/session-config';
@@ -32,6 +33,11 @@ function cleanupRateLimitMap() {
 export async function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
 
+  const files = attachmentOrigin();
+  const host = (req.headers.get('host') ?? req.nextUrl.host).toLowerCase();
+  if (files && files.host === host && !pathname.startsWith('/api/public/attachments/')) {
+    return new NextResponse(null, { status: 404 });
+  }
   if (/^\/(?:p|api\/public)\//.test(pathname)) {
     const allowed = /^\/(?:p|api\/public\/(?:views|attachments))\/[\w-]+$/.test(pathname);
     const response = req.method !== 'GET' ? new NextResponse(null, { status: 401 })
