@@ -3,27 +3,31 @@
 import { useEffect, useRef, useState } from 'react';
 
 type Options = { allowExport: boolean; allowAttachments: boolean; showSearch: boolean };
+type Selection = { id: string; revision: string };
 type Link = {
   id: string; createdAt: string; expiresAt: string | null; hits: number;
-  csvDownloads: number; attachmentDownloads: number; settings: Options & { fieldIds: string[] };
+  csvDownloads?: number; attachmentDownloads?: number;
+  settings: (Options & { fieldIds: string[] }) | { cards: Selection[] };
 };
-type Catalog = {
+type Catalog = { links: Link[] } & ({
+  cards: (Selection & { name: string; table: string })[]; excluded: number;
+} | {
   updatedAt: string; fields: { id: string; name: string; type: string }[];
-  links: Link[]; attachmentsReady: boolean;
-};
-type Props = { id: string; name: string; modified: boolean };
+  attachmentsReady: boolean;
+});
+type Props = { id: string; name: string; modified?: boolean; dashboard?: boolean };
 
-export function PublicLinks({ id, name, modified }: Props) {
+export function PublicLinks(props: Props) {
   const [open, setOpen] = useState(false);
   return <>
     <button onClick={() => setOpen(true)} className="font-semibold text-accent">Enlaces públicos</button>
-    {open && <LinkDialog id={id} name={name} modified={modified} close={() => setOpen(false)} />}
+    {open && <LinkDialog {...props} close={() => setOpen(false)} />}
   </>;
 }
 
-function LinkDialog({ id, name, modified, close }: Props & { close: () => void }) {
+function LinkDialog({ id, name, modified, dashboard, close }: Props & { close: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const endpoint = '/api/database/views/' + id + '/public';
+  const endpoint = (dashboard ? '/api/bi/dashboards/' : '/api/database/views/') + id + '/public';
   const [catalog, setCatalog] = useState<Catalog>();
   const [selected, setSelected] = useState<string[]>([]);
   const [days, setDays] = useState('');
@@ -39,8 +43,10 @@ function LinkDialog({ id, name, modified, close }: Props & { close: () => void }
       if (!res.ok) throw new Error();
       const data: Catalog = await res.json();
       setCatalog(data);
-      setSelected(data.fields.map(f => f.id));
-      setOptions(prev => ({ ...prev, allowAttachments: data.attachmentsReady }));
+      if ('fields' in data) {
+        setSelected(data.fields.map(f => f.id));
+        setOptions(prev => ({ ...prev, allowAttachments: data.attachmentsReady }));
+      }
     }).catch(() => {
       if (!request.signal.aborted) setMessage('No se pudieron cargar los enlaces.');
     });
@@ -55,10 +61,13 @@ function LinkDialog({ id, name, modified, close }: Props & { close: () => void }
     setUrl('');
     setMessage('');
     try {
+      const selection = 'cards' in catalog
+        ? { cards: catalog.cards.filter(c => selected.includes(c.id)).map(({ id, revision }) => ({ id, revision })) }
+        : { ...options, updatedAt: catalog.updatedAt, fieldIds: selected };
       const res = await fetch(endpoint, {
         method, headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(linkId ? { linkId } : {
-          ...options, updatedAt: catalog.updatedAt, fieldIds: selected, expiresInDays: Number(days) || null,
+          ...selection, expiresInDays: Number(days) || null,
         }),
       });
       const links = catalog.links.filter(link => link.id !== linkId);
@@ -81,6 +90,7 @@ function LinkDialog({ id, name, modified, close }: Props & { close: () => void }
     }
   }
 
+  const items = catalog && ('cards' in catalog ? catalog.cards : catalog.fields);
   return (
     <dialog ref={dialog} aria-labelledby="public-title" onClose={close}
       onKeyDown={event => event.stopPropagation()}
@@ -89,34 +99,40 @@ function LinkDialog({ id, name, modified, close }: Props & { close: () => void }
         <h2 id="public-title" className="h3 break-words">Enlaces públicos · {name}</h2>
         <button onClick={() => dialog.current?.close()} className="text-accent">Cerrar</button>
       </header>
-      <p className="py-2">Cualquiera con el enlace podrá leer la vista guardada y sus cambios futuros.</p>
+      <p className="py-2">{dashboard
+        ? 'Cualquiera con el enlace podrá ver los resultados y sus actualizaciones. Revisa las tarjetas y sus tablas antes de publicar.'
+        : 'Cualquiera con el enlace podrá leer la vista guardada y sus cambios futuros.'}</p>
       {modified && <p className="rounded-lg bg-warn-tint p-2">Los cambios del borrador no se publican. Guárdalos antes de compartir.</p>}
       {!catalog && !message && <p>Cargando enlaces…</p>}
-      {catalog && <fieldset disabled={busy}>
-        <details className="my-2 rounded-lg border border-line px-3">
-          <summary className="cursor-pointer py-3 font-semibold">Columnas visibles ({selected.length} de {catalog.fields.length})</summary>
+      {catalog && items && <fieldset disabled={busy}>
+        {'cards' in catalog && <p className="footnote">
+          Solo se publican datos locales (local_baserow). Si cambia la consulta, la tarjeta dejará de mostrarse.
+          {catalog.excluded > 0 && ' Tarjetas excluidas por su fuente o configuración: ' + catalog.excluded + '.'}
+        </p>}
+        <details open={dashboard} className="my-2 rounded-lg border border-line px-3">
+          <summary className="cursor-pointer py-3 font-semibold">{dashboard ? 'Tarjetas y tablas' : 'Columnas visibles'} ({selected.length} de {items.length})</summary>
           <div className="max-h-44 overflow-y-auto">
-            {catalog.fields.map(f => <label className="flex min-h-11 items-center gap-2" key={f.id}>
+            {items.map(f => <label className="flex min-h-11 items-center gap-2" key={f.id}>
               <input type="checkbox" checked={selected.includes(f.id)}
                 onChange={e => setSelected(e.target.checked ? [...selected, f.id] : selected.filter(key => key !== f.id))} />
-              {f.name}
+              <span>{f.name}{'table' in f && <span className="block text-xs text-ink-2">{f.table}</span>}</span>
             </label>)}
           </div>
         </details>
-        <p className="footnote">Revisa las fórmulas y los valores calculados. Pueden revelar datos de columnas ocultas.</p>
+        {!dashboard && <p className="footnote">Revisa las fórmulas y los valores calculados. Pueden revelar datos de columnas ocultas.</p>}
         <label className="flex min-h-11 items-center justify-between">Caducidad
           <select className="min-h-11 rounded border border-line-control bg-surface px-2" value={days} onChange={e => setDays(e.target.value)}>
             <option value="">Nunca</option>
             {[7, 30, 90].map(n => <option key={n} value={n}>{n} días</option>)}
           </select>
         </label>
-        {(['allowExport', 'showSearch', 'allowAttachments'] as const).map(key =>
+        {'fields' in catalog && (['allowExport', 'showSearch', 'allowAttachments'] as const).map(key =>
           <label key={key} className="flex min-h-11 items-center gap-2">
             <input type="checkbox" checked={options[key]} disabled={key === 'allowAttachments' && !catalog.attachmentsReady}
               onChange={e => setOptions({ ...options, [key]: e.target.checked })} />
             {{ allowExport: 'Permitir exportar CSV', showSearch: 'Permitir búsqueda', allowAttachments: 'Mostrar adjuntos' }[key]}
           </label>)}
-        {!catalog.attachmentsReady && <p className="footnote">Para incluir adjuntos, configura un dominio de descarga independiente.</p>}
+        {'fields' in catalog && !catalog.attachmentsReady && <p className="footnote">Para incluir adjuntos, configura un dominio de descarga independiente.</p>}
         <button className="my-2 w-full rounded-lg bg-accent font-semibold text-on-accent" disabled={!selected.length || modified}
           onClick={() => change('POST')}>Crear enlace público</button>
         {url && <div className="space-y-2 rounded-lg bg-accent-tint p-3">
@@ -133,9 +149,7 @@ function LinkDialog({ id, name, modified, close }: Props & { close: () => void }
         {catalog.links.map(link => <div key={link.id} className="mt-2 border-t border-line pt-2">
           <p>{new Date(link.createdAt).toLocaleString('es-CL')} · {link.expiresAt
             ? 'Caduca el ' + new Date(link.expiresAt).toLocaleDateString('es-CL') : 'Sin caducidad'}</p>
-          <p className="footnote">{link.hits} solicitudes · {link.settings.allowExport ? link.csvDownloads + ' CSV' : 'Sin CSV'}
-            {' · '}{link.settings.allowAttachments ? link.attachmentDownloads + ' adjuntos' : 'Sin adjuntos'}</p>
-          <p className="footnote">{catalog.fields.filter(f => link.settings.fieldIds.includes(f.id)).map(f => f.name).join(', ')}</p>
+          <LinkSummary link={link} catalog={catalog} />
           <button className="text-accent" onClick={() => change('POST', link.id)}>Regenerar</button>
           <button className="text-error" onClick={() => change('DELETE', link.id)}>Revocar</button>
         </div>)}
@@ -143,4 +157,18 @@ function LinkDialog({ id, name, modified, close }: Props & { close: () => void }
       <p className="sticky bottom-0 bg-surface font-semibold" role="status">{message}</p>
     </dialog>
   );
+}
+
+function LinkSummary({ link, catalog }: { link: Link; catalog: Catalog }) {
+  const { settings } = link;
+  if ('cards' in settings && 'cards' in catalog) {
+    const active = settings.cards.map(c => catalog.cards.find(a => a.id === c.id && a.revision === c.revision));
+    return <p className="footnote">{link.hits} solicitudes · {active.map(c => c?.name ?? 'Tarjeta no disponible').join(', ')}</p>;
+  }
+  if ('fieldIds' in settings && 'fields' in catalog) return <>
+    <p className="footnote">{link.hits} solicitudes · {settings.allowExport ? link.csvDownloads + ' CSV' : 'Sin CSV'}
+      {' · '}{settings.allowAttachments ? link.attachmentDownloads + ' adjuntos' : 'Sin adjuntos'}</p>
+    <p className="footnote">{catalog.fields.filter(f => settings.fieldIds.includes(f.id)).map(f => f.name).join(', ')}</p>
+  </>;
+  return null;
 }

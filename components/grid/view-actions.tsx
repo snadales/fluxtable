@@ -1,6 +1,6 @@
 'use client';
 
-import { PublicLinks } from './public-links';
+import { PublicLinks } from '../public-links';
 import { useState } from 'react';
 import type { useSavedGridViews } from './use-saved-grid-views';
 

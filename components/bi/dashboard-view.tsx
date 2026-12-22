@@ -8,6 +8,7 @@ import {
 import { useDashboardStore } from '@/lib/bi/state/dashboard-store';
 import { TimeRangePicker } from './time-range-picker';
 import { BiCardRenderer } from './bi-card-renderer';
+import { PublicLinks } from '../public-links';
 import { ShareDashboardDialog } from './share-dashboard-dialog';
 import {
   DashboardCapabilities,
@@ -182,6 +183,9 @@ export function DashboardView({ onNewCard, onNavigateToTable, onInspectKpi, curr
             {isKioskMode ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
           </button>
 
+          {activeDashboard.access?.canPublish && (
+            <PublicLinks key={activeDashboard.id} dashboard id={activeDashboard.id} name={activeDashboard.name} />
+          )}
           {/* Compartir (#54) o, si no puede compartir, solo copiar el enlace */}
           {access.canShare ? (
             <button
