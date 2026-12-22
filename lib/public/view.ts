@@ -30,7 +30,7 @@ export function sensitive(field: Field) {
 // Compatibilidad con nombres v0. Una condición huérfana nunca debe ampliar el conjunto publicado.
 export async function viewDefinition(view: { tableId: string; config: Record<string, unknown> }) {
   const parsed = gridViewConfig.safeParse(view.config);
-  if (!parsed.success && (!view.config || Object.keys(view.config).length)) return null;
+  if (!parsed.success && (!view.config || typeof view.config !== 'object' || Array.isArray(view.config) || Object.keys(view.config).length)) return null;
   const all = await db.select().from(fields)
     .where(and(eq(fields.tableId, view.tableId), isNull(fields.deletedAt)))
     .orderBy(asc(fields.order), asc(fields.id));

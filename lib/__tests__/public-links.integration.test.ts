@@ -1,6 +1,8 @@
-import { GET as download } from "@/app/api/public/attachments/[id]/route";
-import { middleware } from "@/middleware";
-import { GET } from "@/app/api/public/views/[token]/route";
+import PublicPage from '@/app/p/[token]/page';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { GET as download } from '@/app/api/public/attachments/[id]/route';
+import { middleware } from '@/middleware';
+import { GET } from '@/app/api/public/views/[token]/route';
 import { createHash, randomUUID } from 'node:crypto';
 import { NextRequest } from 'next/server';
 import { eq } from 'drizzle-orm';
@@ -209,4 +211,83 @@ it('liga el adjunto a dominio, enlace, fila y campo vigentes y nunca sirve SVG i
   expect((await get(current)).status).toBe(404);
   const [stored] = await db().select().from(s.publicLinks).where(eq(s.publicLinks.id, link.id));
   expect(stored.attachmentDownloads).toBe(2);
+});
+
+it('resuelve relaciones, lookup y rollup por lote y solo muestra los resultados visibles', async () => {
+  const [parent] = await db().select().from(s.tables).where(eq(s.tables.id, tableId));
+  const relation = randomUUID(), targetTable = randomUUID(), target = randomUUID();
+  const lookup = randomUUID(), rollup = randomUUID(), formula = randomUUID();
+  const options = { relationFieldId: relation, targetFieldId: target };
+  await db().insert(s.tables).values({ id: targetTable, baseId: parent.baseId, name: 'Artículos', primaryFieldId: target });
+  await db().insert(s.fields).values([
+    { tableId: targetTable, id: target, name: 'Precio', type: 'number' },
+    { tableId, id: relation, name: 'Artículos', type: 'relation', order: 4 },
+    { tableId, id: lookup, name: 'Precios', type: 'lookup', options, order: 5 },
+    { tableId, id: rollup, name: 'Total', type: 'rollup', options, order: 6 },
+    { tableId, id: formula, name: 'Doble', type: 'formula', options: { formulaExpression: '{Total} * 2' }, order: 7 },
+  ]);
+  const [source] = await db().insert(s.records).values({
+    tableId, data: { [hidden]: 'confidencial', [title]: 'Pedido', [relation]: [{ id: target, value: 'Falso' }] },
+  }).returning();
+  for (const price of [5, 10, 15]) {
+    const [row] = await db().insert(s.records).values({
+      tableId: targetTable, data: { [target]: price, nota: 'Privado' }, deletedAt: price === 15 ? new Date() : null,
+    }).returning();
+    await db().insert(s.recordRelations).values({
+      fieldId: relation, sourceRecordId: source.id, targetRecordId: row.id, order: price,
+    });
+  }
+  const { url } = await publish({ fieldIds: [title, relation, lookup, rollup, formula] });
+  expect((await (await read(url, '?q=Pedido')).json()).rows).toEqual([['Pedido', '5, 10', '5, 10', '15', '30']]);
+});
+
+it('acota la proyección y el CSV de una vista v1 a 5.000 filas', async () => {
+  const table = randomUUID(), view = randomUUID(), column = randomUUID();
+  const [parent] = await db().select().from(s.tables).where(eq(s.tables.id, tableId));
+  await db().insert(s.tables).values({ id: table, baseId: parent.baseId, name: 'Volumen' });
+  await db().insert(s.fields).values({ tableId: table, id: column, name: 'Nº', type: 'number' });
+  await db().insert(s.views).values({ tableId: table, id: view, name: 'Volumen',
+    config: { v: 1, filters: { op: 'or', conditions: [] }, sorts: [], hiddenFieldIds: [] } });
+  await state.database!.client.query(`INSERT INTO records (table_id, "order", data)
+    SELECT $1::uuid, n, jsonb_build_object($2::text, n) FROM generate_series(1, 5001) n`, [table, column]);
+  const { url } = await (await request('POST', {}, 'editor', view)).json();
+  const start = performance.now();
+  const json = await (await read(url)).json();
+  const elapsed = Math.round(performance.now() - start);
+  console.info('Lectura pública de 5.000 filas en PGlite (ms)', elapsed);
+  expect(json.truncated).toBe(true);
+  expect(json.rows).toHaveLength(5000);
+  const csv = await read(url, '?format=csv');
+  expect(csv.headers.get('x-results-truncated')).toBe('true');
+  expect((await csv.text()).trim().split('\r\n')).toHaveLength(5001);
+});
+
+it('no abre una vista eliminada ni amplía la lectura por filtros huérfanos o configuraciones dañadas', async () => {
+  const id = randomUUID();
+  await db().insert(s.views).values({ id, tableId, name: 'Control' });
+  const { url } = await (await request('POST', { fieldIds: [title] }, 'editor', id)).json();
+  expect((await read(url)).status).toBe(200);
+  for (const config of [{ v: 99 }, { filters: [{ id: 'uno', fieldId: randomUUID(), operator: 'empty', value: '' }],
+    sorts: [], hiddenFieldIds: [] }, { filters: [], sorts: [], hiddenFieldIds: [title] }]) {
+    await db().update(s.views).set({ config }).where(eq(s.views.id, id));
+    expect((await read(url)).status).toBe(404);
+    expect((await read(url, '?format=csv')).status).toBe(404);
+  }
+  await db().delete(s.views).where(eq(s.views.id, id));
+  expect((await read(url)).status).toBe(404);
+});
+
+it('renderiza la proyección en tabla y tarjetas sin controles privados y escapa el contenido', async () => {
+  const marker = '<script>prueba()</script>';
+  await db().insert(s.records).values({ tableId, data: { [title]: marker, [hidden]: 'confidencial' } });
+  const { url } = await publish({ fieldIds: [title], allowExport: false, showSearch: false });
+  const page = await PublicPage({ params: Promise.resolve({ token: url.slice(3) }), searchParams: Promise.resolve({}) });
+  const html = renderToStaticMarkup(page);
+  expect(html).toContain('Esta vista es pública');
+  expect(html).toContain('<table');
+  expect(html).toContain('<dl');
+  expect(html).toContain('&lt;script&gt;');
+  for (const omitted of [marker, 'confidencial', hidden, 'Descargar CSV', '<form', '/api/database/']) {
+    expect(html).not.toContain(omitted);
+  }
 });

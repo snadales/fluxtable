@@ -1,3 +1,4 @@
+import React from 'react';
 import { notFound } from 'next/navigation';
 import { readView, type Cell } from '@/lib/public/read';
 

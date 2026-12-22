@@ -1,3 +1,4 @@
+import { resolveRelations } from './relations';
 import { createHash } from 'node:crypto';
 import { and, asc, eq, inArray, isNull, sql, type SQL } from 'drizzle-orm';
 import { db, schema } from '@/db';
@@ -26,7 +27,7 @@ async function acquire(identifier: SQL) {
   if (link.windowHits > limit) return { status: 429 } as const;
   const options = linkSettings.safeParse(link.settings);
   if (!options.success) return missing;
-  const [view] = await db.select({ name: views.name, tableId: views.tableId, config: views.config })
+  const [view] = await db.select({ name: views.name, tableId: views.tableId, config: views.config, workspaceId: bases.workspaceId })
     .from(views).innerJoin(tables, eq(views.tableId, tables.id))
     .innerJoin(bases, eq(tables.baseId, bases.id))
     .innerJoin(workspaces, eq(bases.workspaceId, workspaces.id))
@@ -58,7 +59,7 @@ function display(field: Field, value: unknown): string {
     return ['relation', 'lookup', 'rollup', 'select', 'multiselect'].includes(field.type)
       && (typeof text === 'string' || typeof text === 'number') ? display(field, text) : '';
   }
-  if (field.type === 'relation' && isUuid(value)) return '';
+  if (['relation', 'lookup'].includes(field.type) && isUuid(value)) return '';
   if (field.type === 'select' || field.type === 'multiselect') {
     const choices = field.options.options;
     const option = Array.isArray(choices) && choices.find(c => c?.id === value);
@@ -96,6 +97,7 @@ async function project(access: Access, q: string, recordId?: string) {
     .where(and(eq(records.tableId, view.tableId), isNull(records.deletedAt), recordId ? eq(records.id, recordId) : undefined))
     .orderBy(asc(records.order), asc(records.id)).limit(maxRows + 1);
   const filtered = queryGrid(source.slice(0, maxRows), all, config.filters, config.sorts, '');
+  await resolveRelations(filtered, visible, view.workspaceId);
   const files = await filesFor(access, filtered.map(r => r.id));
   const searches = [config.search, q].filter((s): s is string => !!s?.trim()).map(s => s.toLowerCase());
   const names = Object.fromEntries(visible.map(f => [f.name, f.id]));
@@ -122,7 +124,11 @@ export async function readView(token: string, q = '', csv = false) {
   if (csv && !settings.allowExport) return missing;
   if (q.length > 2000 || (q && !settings.showSearch)) return { status: 400 } as const;
   const { rows, truncated } = await project(access, q);
-  if (csv) await db.update(links).set({ csvDownloads: sql`${links.csvDownloads} + 1` }).where(eq(links.id, link.id));
+  const current = and(activeViewLink(), eq(links.tokenHash, link.tokenHash));
+  const [valid] = csv
+    ? await db.update(links).set({ csvDownloads: sql`${links.csvDownloads} + 1` }).where(current).returning({ id: links.id })
+    : await db.select({ id: links.id }).from(links).where(current);
+  if (!valid) return missing;
   return { status: 200, data: {
     name: view.name, columns: visible.map(f => f.name), rows: rows.map(r => r.cells), truncated,
     allowExport: settings.allowExport, showSearch: settings.showSearch,
