@@ -7,6 +7,7 @@ import { requireAuth } from '@/lib/auth/auth-guard';
 import { hasRole, isUuid, tableAccess } from '@/lib/auth/database-access';
 import { activeViewLink, linkSettings, publicHeaders, switches, viewDefinition } from '@/lib/public/view';
 import { attachmentOrigin } from '@/lib/public/origin';
+import { auditPublicLink } from '@/lib/public/audit';
 
 const { publicLinks: links, views } = schema;
 type Context = { params: Promise<{ viewId: string }> };
@@ -23,16 +24,24 @@ const missing = () => reply({ error: 'Recurso no disponible.' }, 404);
 async function manage(req: NextRequest, { params }: Context) {
   const auth = await requireAuth(req);
   if (!auth.authenticated) return auth.response;
-  if (auth.user.isApiToken) return reply({ error: 'Se requiere una sesión.' }, 403);
   const { viewId } = await params;
   if (!isUuid(viewId)) return missing();
   const [view] = await db.select().from(views).where(and(eq(views.id, viewId), eq(views.scope, 'shared')));
   if (!view) return missing();
-  // Publicar requiere membresía incluso si el usuario administra la instalación.
+  const byToken = auth.user.isApiToken;
   const access = await tableAccess(auth.user, view.tableId, 'editor');
-  if (!access.authenticated) return access.response;
-  if (!access.membershipRole) return missing();
-  if (!hasRole(access.membershipRole, 'editor')) return reply({ error: 'Se requiere permiso de edición.' }, 403);
+  if (!access.authenticated) {
+    // Un token sin escritura o de otro workspace recibe 403, sin distinguir si la vista existe.
+    return byToken ? reply({ error: 'Se requiere un token con permiso de escritura sobre la tabla.' }, 403) : access.response;
+  }
+  if (!byToken) {
+    // Publicar con sesión requiere membresía incluso si el usuario administra la instalación.
+    if (!access.membershipRole) return missing();
+    if (!hasRole(access.membershipRole, 'editor')) return reply({ error: 'Se requiere permiso de edición.' }, 403);
+  }
+  const audit = (linkId: string, operation: 'create' | 'rotate' | 'revoke', expiresAt?: Date | null) =>
+    auditPublicLink(req, auth.user, { workspaceId: access.workspaceId, tableId: view.tableId, linkId,
+      kind: 'view', resourceId: viewId, operation, expiresAt });
   const scope = and(activeViewLink(), eq(links.resourceId, viewId));
   const summary = {
     id: links.id, createdAt: links.createdAt, expiresAt: links.expiresAt, hits: links.hits,
@@ -51,7 +60,9 @@ async function manage(req: NextRequest, { params }: Context) {
     if (!selected.success) return reply({ error: 'Indica el enlace.' }, 400);
     const [revoked] = await db.update(links).set({ revokedAt: sql`now()` })
       .where(and(scope, eq(links.id, selected.data.linkId))).returning({ id: links.id });
-    return revoked ? new NextResponse(null, { status: 204, headers: publicHeaders }) : missing();
+    if (!revoked) return missing();
+    await audit(revoked.id, 'revoke');
+    return new NextResponse(null, { status: 204, headers: publicHeaders });
   }
 
   const { token, tokenHash } = issueToken();
@@ -60,7 +71,9 @@ async function manage(req: NextRequest, { params }: Context) {
     // Rotación atómica: también invalida las firmas emitidas para el token anterior.
     const [rotated] = await db.update(links).set({ tokenHash })
       .where(and(scope, eq(links.id, selected.data.linkId))).returning(summary);
-    return rotated ? reply({ link: rotated, url }) : missing();
+    if (!rotated) return missing();
+    await audit(rotated.id, 'rotate', rotated.expiresAt);
+    return reply({ link: rotated, url });
   }
   const input = create.safeParse(body);
   if (!input.success) return reply({ error: 'Opciones inválidas.' }, 400);
@@ -75,9 +88,10 @@ async function manage(req: NextRequest, { params }: Context) {
   });
   if (!settings.success) return reply({ error: 'Revisa los filtros y elige al menos una columna visible.' }, 400);
   const [link] = await db.insert(links).values({
-    kind: 'view', resourceId: viewId, tokenHash, createdBy: auth.user.id, settings: settings.data,
+    kind: 'view', resourceId: viewId, tokenHash, createdBy: byToken ? null : auth.user.id, settings: settings.data,
     expiresAt: expiresInDays ? new Date(Date.now() + expiresInDays * 86_400_000) : null,
   }).returning(summary);
+  await audit(link.id, 'create', link.expiresAt);
   return reply({ link, url }, 201);
 }
 

@@ -2,11 +2,20 @@
 
 ## Publicación de vistas
 
-[Guarda una vista compartida](fase_2_3_rutas_y_vistas.md#guardar-y-recuperar-una-vista) y abre **Enlaces públicos** en el menú de su pestaña. La publicación, la consulta de enlaces activos, la regeneración y la revocación requieren sesión humana y rol de workspace editor, admin u owner. Un rol global o de dashboard por sí solo no concede este permiso. Las vistas personales y los borradores locales quedan fuera.
+[Guarda una vista compartida](fase_2_3_rutas_y_vistas.md#guardar-y-recuperar-una-vista) y abre **Enlaces públicos** en el menú de su pestaña. La publicación, la consulta de enlaces activos, la regeneración y la revocación requieren, con sesión, rol de workspace editor, admin u owner (un rol global o de dashboard por sí solo no concede este permiso) o, con token de API, permiso de escritura (`mode: read_write`) sobre la tabla de la vista en su mismo workspace. Las vistas personales y los borradores locales quedan fuera.
 
 Comprueba columnas, filtros, fórmulas, búsqueda y adjuntos antes de crear un enlace. Cualquiera con la URL verá los cambios guardados en la vista y los registros que cumplan sus filtros. Las fórmulas y las columnas calculadas pueden mostrar valores derivados de información privada. El enlace nunca incorpora columnas nuevas automáticamente. Al ocultar una columna en la vista deja de publicarse. Al volver a mostrarla se publica de nuevo si se incluyó al crear el enlace.
 
 Copia la URL al crearla. El servidor solo conserva la huella SHA-256. **Regenerar** reemplaza la URL, invalida las firmas de descarga anteriores y mantiene la caducidad, los permisos y los contadores. **Revocar** bloquea las consultas siguientes. Los datos que alguien ya haya descargado o tenga en pantalla no pueden recuperarse.
+
+## Automatización con token de API
+
+Un token de API con `mode: read_write` puede crear, listar, regenerar y revocar enlaces con `Authorization: Bearer <token>` en `/api/database/views/<viewId>/public` (vistas) y `/api/bi/dashboards/<id>/public` (dashboards). Reglas:
+
+- Vistas: el token debe pertenecer al workspace de la tabla y tener acceso a ella (`tables: 'all'` o una lista que la incluya). Un token de solo lectura, de otro workspace o sin acceso a la tabla recibe 403.
+- Dashboards: las tarjetas pueden mezclar tablas, así que el token debe ser de escritura, del mismo workspace y con `tables: 'all'`. En otro caso, 403.
+- La URL pública solo se devuelve al crear o regenerar. El listado nunca incluye el token ni su huella, y un token no puede recuperar la URL de enlaces existentes.
+- Los enlaces creados por token quedan con `created_by` nulo. Cada creación, regeneración y revocación se registra en `audit_logs` (acción `create`, `update` o `delete`, `record_id` = id del enlace, `actor_type` `user` o `api_token`, `actor_id`, usuario o token). Para vistas `table_id` es la tabla; para dashboards es el id del dashboard. La auditoría no contiene el token público ni su huella.
 
 ## Contrato de vistas
 
@@ -18,7 +27,7 @@ Copia la URL al crearla. El servidor solo conserva la huella SHA-256. **Regenera
 
 ## Dashboards de solo lectura
 
-Abre **Enlaces públicos** en la cabecera del dashboard. Selecciona las tarjetas que quieres mostrar, revisa las tablas de origen y elige la caducidad. **Compartir** sigue gestionando los accesos por correo. Para gestionar enlaces públicos se necesita una sesión con permiso de edición del dashboard y membresía de editor, admin u owner del workspace. Los invitados y los tokens API quedan excluidos.
+Abre **Enlaces públicos** en la cabecera del dashboard. Selecciona las tarjetas que quieres mostrar, revisa las tablas de origen y elige la caducidad. **Compartir** sigue gestionando los accesos por correo. Para gestionar enlaces públicos se necesita una sesión con permiso de edición del dashboard y membresía de editor, admin u owner del workspace. Los invitados quedan excluidos. Los tokens API de escritura del mismo workspace con acceso a todas las tablas pueden gestionarlos (véase [Automatización con token de API](#automatización-con-token-de-api)).
 
 La página `/p/d/<token>` muestra el título y hasta ocho tarjetas por página. El enlace incluye las tarjetas elegidas de todas las pestañas en orden de tarjeta. Los datos de las consultas se actualizan al abrir la página. Se aplican únicamente los filtros guardados en cada tarjeta. Los filtros temporales del dashboard privado no restringen la publicación. Revisa todos los resultados, incluidas las columnas adicionales de **Ver datos**.
 
