@@ -2,6 +2,8 @@
 
 import { dashboardPath, dashboardTab, navigate } from '@/lib/navigation';
 import { gridPath, readFilters, fitsLink } from '@/lib/grid-navigation';
+import { mobileGesture } from '@/lib/mobile-gestures';
+import { MobileRecords, RecordField } from '@/components/grid/mobile-records';
 import { QuickNavigation } from '@/components/grid/quick-navigation';
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { DataGrid, ColumnDef, RowData } from '@/components/grid/data-grid';
@@ -90,10 +92,26 @@ export default function HomePage() {
   const [columns, setColumns] = useState<ColumnDef[]>(DEFAULT_COLUMNS);
   const [rows, setRows] = useState<RowData[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
   const [activeView, setActiveView] = useState<SavedGridView['type']>('grid');
   const [activeCustomViewName, setActiveCustomViewName] = useState<string>('Todos los Servicios');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedRecord, setSelectedRecord] = useState<RowData | null>(null);
+  const recordId = selectedRecord?.id;
+  useEffect(() => {
+    if (!recordId) return;
+    const previous = document.activeElement as HTMLElement | null;
+    const closeButton = document.querySelector<HTMLElement>('[aria-label="Cerrar registro"]');
+    closeButton?.focus();
+    function close(event: KeyboardEvent) {
+      if (event.key === 'Escape' && !document.querySelector('dialog[open]')) setSelectedRecord(null);
+    }
+    window.addEventListener('keydown', close);
+    return () => {
+      window.removeEventListener('keydown', close);
+      if (previous?.isConnected) previous.focus();
+    };
+  }, [recordId]);
   const [syncStatus, setSyncStatus] = useState<'saved' | 'saving' | 'error'>('saved');
   const [showTrashModal, setShowTrashModal] = useState(false);
   const [trashItems, setTrashItems] = useState<any[]>([]);
@@ -107,7 +125,7 @@ export default function HomePage() {
       if (!toolbar.current?.contains(e.target as Node)) setPanel(null);
     };
     const escape = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setPanel(null);
+      if (e.key === 'Escape' && !document.querySelector('dialog[open]')) setPanel(null);
     };
     document.addEventListener('pointerdown', closeOutside);
     document.addEventListener('keydown', escape);
@@ -115,6 +133,54 @@ export default function HomePage() {
       document.removeEventListener('pointerdown', closeOutside);
       document.removeEventListener('keydown', escape);
     };
+  }, []);
+  useEffect(() => {
+    if (!panel) return;
+    const trigger = toolbar.current?.querySelector<HTMLElement>('[aria-expanded="true"]');
+    const popup = toolbar.current?.querySelector<HTMLElement>('[data-toolbar-popover]');
+    if (!trigger || !popup) return;
+    const focusable = () => Array.from(popup!.querySelectorAll<HTMLElement>(
+      'button:not(:disabled), input:not(:disabled), select:not(:disabled), a[href], textarea:not(:disabled)'
+    )).filter(element => element.getClientRects().length > 0);
+    focusable()[0]?.focus();
+    function keyboard(event: KeyboardEvent) {
+      if (event.key === 'Escape' && !document.querySelector('dialog[open]')) trigger?.focus();
+      if (event.key !== 'Tab' || !popup?.contains(document.activeElement)) return;
+      const controls = focusable();
+      const first = controls[0];
+      const last = controls[controls.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last?.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first?.focus();
+      }
+    }
+    document.addEventListener('keydown', keyboard);
+    return () => {
+      document.removeEventListener('keydown', keyboard);
+      if (document.activeElement === document.body) trigger.focus();
+    };
+  }, [panel]);
+  useEffect(() => {
+    function shortcuts(event: KeyboardEvent) {
+      if (!toolbar.current || event.altKey || event.ctrlKey || event.metaKey ||
+          (event.target as HTMLElement)?.closest('input, textarea, select, [contenteditable="true"]') ||
+          document.querySelector('dialog[open]')) return;
+      if (event.key === '/') {
+        event.preventDefault();
+        toolbar.current.querySelector<HTMLElement>('[aria-label="Buscar registros"]')?.focus();
+      } else if (event.key.toLowerCase() === 'f') {
+        event.preventDefault();
+        setPanel(current => current === 'Filter' ? null : 'Filter');
+      } else if (event.shiftKey && event.key === 'Enter') {
+        event.preventDefault();
+        toolbar.current.querySelector<HTMLElement>('[data-new-record]')?.click();
+      }
+    }
+    window.addEventListener('keydown', shortcuts);
+    return () => window.removeEventListener('keydown', shortcuts);
   }, []);
   const [filters, setFilters] = useState<FilterCondition[]>([]);
   const [sorts, setSorts] = useState<SortCondition[]>([]);
@@ -217,9 +283,31 @@ export default function HomePage() {
   const [inspectingKpiCode, setInspectingKpiCode] = useState<string | null>(null);
 
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
+  const [isPhone, setIsPhone] = useState(false);
+  const touchOrigin = React.useRef<{ x: number; y: number } | null>(null);
+  const startGesture = (event: React.TouchEvent<HTMLElement>, surface: 'records' | 'detail') => {
+    touchOrigin.current = null;
+    if (!isPhone || event.touches.length !== 1 ||
+        (event.target as HTMLElement).closest('input, textarea, select') ||
+        (surface === 'records' && event.currentTarget.scrollTop > 0)) return;
+    touchOrigin.current = { x: event.touches[0].clientX, y: event.touches[0].clientY };
+  };
+  const endGesture = (event: React.TouchEvent<HTMLElement>, surface: 'records' | 'detail') => {
+    const start = touchOrigin.current;
+    touchOrigin.current = null;
+    if (!start || event.changedTouches.length !== 1) return null;
+    return mobileGesture(start, { x: event.changedTouches[0].clientX, y: event.changedTouches[0].clientY }, surface);
+  };
+  useEffect(() => {
+    const query = window.matchMedia('(max-width: 767px)');
+    const update = () => setIsPhone(query.matches);
+    update();
+    query.addEventListener('change', update);
+    return () => query.removeEventListener('change', update);
+  }, []);
   // Móvil (<768px): el sidebar arranca colapsado para no ocupar el 65% de la pantalla
   useEffect(() => {
-    if (typeof window !== 'undefined' && window.matchMedia('(max-width: 767px)').matches) {
+    if (typeof window !== 'undefined' && window.matchMedia('(max-width: 1023px)').matches) {
       setIsSidebarOpen(false);
     }
   }, []);
@@ -366,6 +454,7 @@ export default function HomePage() {
     const request = ++dataRequest.current;
     try {
       setIsLoading(true);
+      setLoadError(false);
 
       // Cargar campos dinámicos
       let currentCols: ColumnDef[] = DEFAULT_COLUMNS;
@@ -417,8 +506,11 @@ export default function HomePage() {
           };
         });
         setRows(mappedRows);
+      } else if (request === dataRequest.current) {
+        setLoadError(true);
       }
     } catch (e) {
+      if (request === dataRequest.current) setLoadError(true);
       console.error('Error al cargar datos:', e);
     } finally {
       if (request === dataRequest.current) {
@@ -879,6 +971,8 @@ export default function HomePage() {
       })
     );
 
+    setSelectedRecord(prev => prev?.id === rowId ? { ...prev, data: { ...prev.data, [colId]: newValue } } : prev);
+
     // Guardado en segundo plano
     setSyncStatus('saving');
     try {
@@ -899,7 +993,7 @@ export default function HomePage() {
   };
 
   // 3. Añadir nueva fila
-  const handleAddRow = async () => {
+  const handleAddRow = async (open = false) => {
     if (!canEdit) return;
     setSyncStatus('saving');
     const newPayload: Record<string, any> = {};
@@ -943,6 +1037,7 @@ export default function HomePage() {
           content: '## Nuevo Registro\nRegistro inicializado con éxito.',
         };
         setRows((prev) => [newRow, ...prev]);
+        if (open) setSelectedRecord(newRow);
         setSyncStatus('saved');
       } else {
         setSyncStatus('error');
@@ -1047,7 +1142,7 @@ export default function HomePage() {
   }
 
   return (
-    <div className="flex flex-col h-screen overflow-hidden bg-slate-50 dark:bg-slate-950">
+    <div className="app-shell flex flex-col overflow-hidden bg-slate-50 dark:bg-slate-950">
       <QuickNavigation tables={tablesList} openTable={openTableTab} openDashboard={openDashboardTab} />
       {/* 0. Barra de Pestañas Global Multi-Documento (Issue #33) */}
       <DocumentTabBar
@@ -1088,9 +1183,11 @@ export default function HomePage() {
             }
           }}
           onSelectTable={(tableId) => {
+            if (window.innerWidth < 1024) setIsSidebarOpen(false);
             openTableTab(tableId);
           }}
           onSelectDashboard={(dashId) => {
+            if (window.innerWidth < 1024) setIsSidebarOpen(false);
             openDashboardTab(dashId);
           }}
           onOpenCatalog={(base, defaultTab) => {
@@ -1146,7 +1243,7 @@ export default function HomePage() {
 
           {viewMode === 'analytics' && (
             <div className="flex-1 flex flex-col h-full overflow-hidden min-w-0 bg-slate-100 dark:bg-slate-900">
-              <header className="h-11 bg-white border-b border-slate-200 px-4 flex items-center justify-between shrink-0 shadow-xs">
+              <header className="min-h-11 bg-white border-b border-slate-200 px-3 flex flex-wrap items-center justify-between shrink-0 shadow-xs">
                 <div className="flex items-center gap-3">
                   <button
                     type="button"
@@ -1216,7 +1313,7 @@ export default function HomePage() {
           {viewMode === 'database' && (
             <div className="flex-1 flex flex-col h-full overflow-hidden min-w-0">
         {/* Top Bar / App Navigation */}
-        <header className="h-12 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex items-center justify-between px-4 shrink-0 shadow-sm">
+        <header className="hidden lg:flex h-12 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 items-center justify-between px-4 shrink-0 shadow-sm">
         <div className="flex items-center gap-3">
           {/* Logo y marca Yarken */}
           <div
@@ -1275,25 +1372,27 @@ export default function HomePage() {
 
 
           {/* Indicador de Sincronización */}
+          <div role="status">
           {syncStatus === 'saving' && (
-            <div className="flex items-center gap-1.5 text-[11px] font-mono text-amber-600 bg-amber-50 px-2 py-0.5 rounded border border-amber-200">
+            <div className="flex items-center gap-1.5 text-[11px] font-mono text-warn bg-warn-tint px-2 py-0.5 rounded border border-warn">
               <RefreshCw className="w-3 h-3 animate-spin" />
               <span>Guardando en PG...</span>
             </div>
           )}
           {syncStatus === 'saved' && (
-            <div className="flex items-center gap-1.5 text-[11px] font-mono text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
+            <div className="flex items-center gap-1.5 text-[11px] font-mono text-ok bg-ok-tint px-2 py-0.5 rounded border border-ok">
               <CheckCircle2 className="w-3 h-3 text-emerald-500" />
               <span>Sincronizado</span>
             </div>
           )}
           {syncStatus === 'error' && (
-            <div className="flex items-center gap-1.5 text-[11px] font-mono text-red-600 bg-red-50 px-2 py-0.5 rounded border border-red-200">
+            <div className="flex items-center gap-1.5 text-[11px] font-mono text-error bg-error-tint px-2 py-0.5 rounded border border-error">
               <AlertCircle className="w-3 h-3 text-red-500" />
               <span>Error de red</span>
             </div>
           )}
 
+          </div>
           {/* Botón Papelera */}
           {canEdit && <button
             type="button"
@@ -1311,6 +1410,7 @@ export default function HomePage() {
           <div className="relative">
             <button
               type="button"
+              aria-label="Menú de usuario"
               onClick={() => setShowWorkspaceUserMenu(!showWorkspaceUserMenu)}
               className="flex items-center gap-2 p-1 pl-2 rounded-full border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 transition-colors cursor-pointer"
             >
@@ -1330,8 +1430,20 @@ export default function HomePage() {
         </div>
       </header>
 
+      <div className="flex min-h-11 items-center gap-2 bg-surface px-3 lg:hidden">
+        <label className="min-w-0 flex-1">
+          <span className="sr-only">Tabla actual</span>
+          <select className="w-full min-h-11 truncate bg-surface font-bold text-ink" value={currentTableId}
+            onChange={e => handleSwitchTable(e.target.value)}>
+            {tablesList.map(tbl => <option key={tbl.id} value={String(tbl.legacyId ?? tbl.id)}>{tbl.name}</option>)}
+            {!tablesList.length && <option value={currentTableId}>{metadata.tableName}</option>}
+          </select>
+        </label>
+        <span className="text-xs text-ink-2" role="status">{syncStatus === 'saving' ? 'Guardando…' : syncStatus === 'error' ? 'Error de red' : 'Sincronizado'}</span>
+        <button aria-label="Menú de usuario" onClick={() => setShowWorkspaceUserMenu(true)}>{user.avatarInitials}</button>
+      </div>
       {/* Notion-style Tabs Bar */}
-      <div className="h-10 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex items-center px-4 gap-2 shrink-0 overflow-x-auto">
+      <div className="hidden lg:flex h-10 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 items-center px-4 gap-2 shrink-0 overflow-x-auto">
         {tablesList.length > 0 ? (
           tablesList.map((tbl) => {
             const tableIdentifier = tbl.legacyId ? String(tbl.legacyId) : tbl.id;
@@ -1409,7 +1521,7 @@ export default function HomePage() {
       </div>
 
       {/* Views & Controls Header */}
-      <div ref={toolbar} className="relative z-30 min-w-0 py-2 px-3 border-b border-line bg-surface text-ink flex flex-col gap-2 shrink-0 shadow-2xs [&>div>div>button]:min-h-11 [&>div>button]:min-h-11">
+      <div ref={toolbar} className="table-toolbar relative z-30 min-w-0 py-2 px-3 border-b border-line bg-surface text-ink flex flex-col gap-2 shrink-0 shadow-2xs [&>div>div>button]:min-h-11 [&>div>button]:min-h-11">
         {/* View Switcher Dropdown (Print 1 & Issue #26/#27/#47) */}
         <div className="flex items-center gap-1.5">
           <div className="relative z-40 min-w-0 md:flex-1">
@@ -1425,7 +1537,7 @@ export default function HomePage() {
                     key={view?.id ?? 'base'}
                     type="button"
                     aria-current="page"
-                    aria-expanded={panel === 'ViewPicker'}
+                    aria-haspopup="dialog" aria-expanded={panel === 'ViewPicker'}
                     disabled={savedGrid.saving}
                     onClick={() => {
                       setViewSearch('');
@@ -1446,7 +1558,7 @@ export default function HomePage() {
 
             {panel === 'ViewPicker' && (
               <div
-                className="absolute left-0 top-full mt-1.5 max-h-[60vh] overflow-y-auto w-64 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl py-2 z-50 text-xs backdrop-none"
+                data-toolbar-popover role="dialog" aria-label="Vistas guardadas" className="absolute left-0 top-full mt-1.5 max-h-[60vh] overflow-y-auto w-64 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl py-2 z-50 text-xs backdrop-none"
                 onClick={(e) => e.stopPropagation()}
               >
                 <div className="px-3 pb-2">
@@ -1561,10 +1673,10 @@ export default function HomePage() {
           </div>
 
           <div className="relative">
-            <button className="flex items-center gap-2 rounded-lg border border-line px-3 py-2 text-xs" aria-expanded={panel === 'Vista'} onClick={() => toggle('Vista')}>
+            <button className="flex items-center gap-2 rounded-lg border border-line px-3 py-2 text-xs" aria-haspopup="dialog" aria-expanded={panel === 'Vista'} onClick={() => toggle('Vista')}>
               <Palette size={14} /> Vista
             </button>
-            {panel === 'Vista' && <div className="absolute max-sm:-left-20 sm:right-0 top-full z-50 mt-1 w-60 space-y-3 rounded-xl border border-line bg-surface p-3 text-xs text-ink shadow-xl">
+            {panel === 'Vista' && <div data-toolbar-popover role="dialog" aria-label="Opciones de vista" className="absolute max-sm:-left-20 sm:right-0 top-full z-50 mt-1 w-60 space-y-3 rounded-xl border border-line bg-surface p-3 text-xs text-ink shadow-xl">
                 {(activeView === 'kanban' || activeView === 'calendar') && <label className="block">
                   {activeView === 'kanban' ? 'Agrupar tarjetas por' : 'Campo de fecha'}
                   <select className="block w-full bg-surface p-2" value={(activeView === 'kanban' ? stackField : dateField) ?? ''}
@@ -1633,7 +1745,7 @@ export default function HomePage() {
           <div className="relative">
             <button
               type="button"
-              aria-expanded={panel === 'Filter'}
+              aria-haspopup="dialog" aria-expanded={panel === 'Filter'}
               onClick={() => toggle('Filter')}
               className={`flex items-center gap-1.5 px-2.5 py-1 text-xs rounded-md border transition-colors shadow-2xs ${
                 filters.length > 0
@@ -1657,10 +1769,10 @@ export default function HomePage() {
           </div>
 
           {/* Popover Ordenamiento */}
-          <div className="relative">
+          <div className="relative hidden md:block">
             <button
               type="button"
-              aria-expanded={panel === 'Sort'}
+              aria-haspopup="dialog" aria-expanded={panel === 'Sort'}
               onClick={() => toggle('Sort')}
               className={`flex items-center gap-1.5 px-2.5 py-1 text-xs rounded-md border transition-colors shadow-2xs ${
                 sorts.length > 0
@@ -1682,10 +1794,10 @@ export default function HomePage() {
           </div>
 
           {/* Popover Agrupar (Group By) - Issue #26 */}
-          <div className="relative">
+          <div className="relative hidden md:block">
             <button
               type="button"
-              aria-expanded={panel === 'Group'}
+              aria-haspopup="dialog" aria-expanded={panel === 'Group'}
               onClick={() => toggle('Group')}
               className={`flex items-center gap-1.5 px-2.5 py-1 text-xs rounded-md border transition-colors shadow-2xs ${
                 groupByColumnId
@@ -1698,7 +1810,7 @@ export default function HomePage() {
             </button>
             {panel === 'Group' && (
               <div
-                className="absolute left-0 top-full mt-1.5 w-56 bg-surface border border-line rounded-xl shadow-xl py-1.5 z-50 text-xs font-medium text-ink"
+                data-toolbar-popover role="dialog" aria-label="Agrupar registros" className="absolute left-0 top-full mt-1.5 w-56 bg-surface border border-line rounded-xl shadow-xl py-1.5 z-50 text-xs font-medium text-ink"
                 onClick={(e) => e.stopPropagation()}
               >
                 <div className="px-3 py-1 text-[10px] font-bold text-ink-3 border-b border-line uppercase tracking-wider">
@@ -1714,7 +1826,7 @@ export default function HomePage() {
                     !groupByColumnId ? 'font-bold text-accent bg-accent/5' : ''
                   }`}
                 >
-                  <span>Ninguno (Desagrupar)</span>
+                  <span>Sin agrupar</span>
                   {!groupByColumnId && <Check className="w-3.5 h-3.5" />}
                 </button>
                 <div className="h-px bg-line my-1" />
@@ -1739,10 +1851,10 @@ export default function HomePage() {
           </div>
 
           {/* Popover Ocultar/Mostrar Campos */}
-          <div className="relative">
+          <div className="relative hidden md:block">
             <button
               type="button"
-              aria-expanded={panel === 'Fields'}
+              aria-haspopup="dialog" aria-expanded={panel === 'Fields'}
               onClick={() => toggle('Fields')}
               className={`flex items-center gap-1.5 px-2.5 py-1 text-xs rounded-md border transition-colors shadow-2xs ${
                 hiddenFieldIds.length > 0
@@ -1790,17 +1902,19 @@ export default function HomePage() {
           </div>
 
           <div className="relative">
-            <button aria-expanded={panel === 'Más'} className="flex items-center gap-1 rounded-lg border border-line px-3 py-2" onClick={() => toggle('Más')}>
+            <button aria-haspopup="dialog" aria-expanded={panel === 'Más'} className="flex items-center gap-1 rounded-lg border border-line px-3 py-2" onClick={() => toggle('Más')}>
               <MoreHorizontal size={16} /> Más
             </button>
             {panel === 'Más' && (
-              <div className="absolute right-0 top-full z-50 mt-1 grid max-h-[55vh] overflow-y-auto w-48 gap-1 rounded-xl border border-line bg-surface p-2 shadow-xl [&>button]:min-h-9"
+              <div data-toolbar-popover role="dialog" aria-label="Más acciones" className="absolute right-0 top-full z-50 mt-1 grid max-h-[55vh] overflow-y-auto w-48 gap-1 rounded-xl border border-line bg-surface p-2 shadow-xl [&>button]:min-h-9"
                 onClick={() => setPanel(null)}>
+                <p className="p-2 text-xs text-ink-3 md:hidden">Configuración de campos, fórmulas, webhooks, iCal e importación: disponible en escritorio.</p>
+                <button type="button" onClick={() => void loadData()} className="flex items-center gap-2 rounded p-2 text-ink"><RefreshCw size={14} />Actualizar registros</button>
                 {/* Botón "+ Columna" */}
                 {canEdit && <button
                   type="button"
                   onClick={() => setShowNewFieldModal(true)}
-                  className="flex items-center gap-1 px-2.5 py-1 text-xs rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/80 shadow-2xs font-medium"
+                  className="max-md:hidden flex items-center gap-1 px-2.5 py-1 text-xs rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/80 shadow-2xs font-medium"
                   title="Agregar una nueva columna a la tabla"
                 >
                   <Plus className="w-3.5 h-3.5 text-emerald-600" />
@@ -1812,10 +1926,10 @@ export default function HomePage() {
                   <button
                     type="button"
                     onClick={() => setShowIcalModal(true)}
-                    className="flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-md transition-colors shadow-2xs"
+                    className="max-md:hidden flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-md transition-colors shadow-2xs"
                   >
                     <Rss className="w-3.5 h-3.5" />
-                    <span>Feed iCal</span>
+                    <span>Suscribir al calendario</span>
                   </button>
                 )}
 
@@ -1832,7 +1946,7 @@ export default function HomePage() {
                 {canManage && <button
                   type="button"
                   onClick={() => setShowWebhooksModal(true)}
-                  className="flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/50 hover:bg-indigo-100 dark:hover:bg-indigo-900 border border-indigo-200 dark:border-indigo-800 rounded-md transition-colors shadow-2xs"
+                  className="max-md:hidden flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/50 hover:bg-indigo-100 dark:hover:bg-indigo-900 border border-indigo-200 dark:border-indigo-800 rounded-md transition-colors shadow-2xs"
                   title="Configurar Webhooks salientes a n8n"
                 >
                   <Webhook className="w-3.5 h-3.5 text-indigo-500" />
@@ -1847,7 +1961,7 @@ export default function HomePage() {
                   title="Historial de Snapshots y Rollback"
                 >
                   <History className="w-3.5 h-3.5 text-emerald-500" />
-                  <span>Snapshots</span>
+                  <span>Copias de seguridad</span>
                 </button>}
 
                 {/* Botón Comentarios de Tabla (Issue #28) */}
@@ -1873,8 +1987,9 @@ export default function HomePage() {
           </div>
           {canEdit && <button
             type="button"
-            onClick={handleAddRow}
-            className="max-md:fixed max-md:bottom-5 max-md:right-5 flex shrink-0 items-center gap-1.5 px-3 py-1 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-md transition-colors shadow-sm"
+            data-new-record
+            onClick={() => handleAddRow(window.innerWidth < 768)}
+            className="max-md:fixed max-md:bottom-[calc(5rem+env(safe-area-inset-bottom))] max-md:right-4 max-md:z-30 flex shrink-0 items-center gap-1.5 px-3 py-1 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-md transition-colors shadow-sm"
           >
             <Plus className="w-3.5 h-3.5" />
             <span>Nueva fila</span>
@@ -1895,15 +2010,25 @@ export default function HomePage() {
       </div>}
       {notice && <button className="bg-amber-50 text-amber-900 text-sm p-2" onClick={() => setNotice('')}>{notice} · Cerrar</button>}
       {/* Main Content Area */}
-      <main className="flex-1 overflow-auto p-4">
+      <main className="flex-1 overflow-auto p-4" onTouchStart={e => startGesture(e, 'records')}
+        onTouchCancel={() => { touchOrigin.current = null; }}
+        onTouchEnd={e => { if (endGesture(e, 'records') === 'refresh') void loadData(); }}>
         {isLoading ? (
           <div className="flex items-center justify-center h-64 gap-2 text-slate-400 text-xs font-mono">
             <RefreshCw className="w-4 h-4 animate-spin text-blue-500" />
-            <span>Cargando registros desde PostgreSQL...</span>
+            <span>Cargando registros…</span>
           </div>
-        ) : (
+        ) : loadError ? <div role="alert" className="rounded-xl border border-line bg-surface p-6">
+          <p>No se pudieron cargar los registros.</p>
+          <button onClick={() => void loadData()} className="min-h-11 font-semibold text-accent">Reintentar</button>
+        </div> : (
           <>
-            {activeView === 'grid' && (
+            {activeView === 'grid' && !processedRows.length && <div className="rounded-xl border border-line bg-surface p-6 text-center text-sm">
+              {rows.length ? <><p>No hay registros con estos filtros.</p><button className="text-accent" onClick={() => { setFilters([]); setSearchQuery(''); }}>Limpiar filtros</button></> :
+                <><p>No hay registros.</p>{canEdit && <button className="text-accent" onClick={() => handleAddRow(window.innerWidth < 768)}>Nueva fila</button>}</>}
+            </div>}
+            {activeView === 'grid' && <>
+              {isPhone ? <MobileRecords columns={visibleColumns} rows={processedRows} open={setSelectedRecord} /> :
               <div className="max-w-full">
                 <DataGrid
                   columns={visibleColumns}
@@ -1914,7 +2039,7 @@ export default function HomePage() {
                   groupByColumnId={groupByColumnId}
                   onCellChange={canEdit ? handleCellChange : undefined}
                   onRowSelect={(row) => setSelectedRecord(row)}
-                  onAddRow={canEdit ? handleAddRow : undefined}
+                  onAddRow={canEdit ? () => handleAddRow() : undefined}
                   onFilterByColumn={(colId) => {
                     setFilters((prev) => [
                       ...prev.filter((f) => f.fieldId !== colId),
@@ -1951,8 +2076,8 @@ export default function HomePage() {
                     }
                   } : undefined}
                 />
-              </div>
-            )}
+              </div>}
+            </>}
 
             {/* VISTA KANBAN CON DRAG & DROP (Issue #27) */}
             {activeView === 'kanban' && (
@@ -2149,7 +2274,21 @@ export default function HomePage() {
 
       {/* Drawer Lateral de Detalle con Notas Markdown tipo Notion */}
       {selectedRecord && (
-        <div className="fixed inset-y-0 right-0 w-96 bg-white dark:bg-slate-900 border-l border-slate-200 dark:border-slate-800 shadow-2xl z-50 flex flex-col p-5 overflow-y-auto">
+        <div role={isPhone ? 'dialog' : 'region'} aria-modal={isPhone || undefined} aria-label="Detalle del registro"
+          onTouchStart={e => startGesture(e, 'detail')} onTouchCancel={() => { touchOrigin.current = null; }}
+          onTouchEnd={e => { if (endGesture(e, 'detail') === 'back') setSelectedRecord(null); }}
+          onKeyDown={event => {
+            if (!isPhone || event.key !== 'Tab') return;
+            const controls = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href]')).filter(element => element.getClientRects().length > 0);
+            if (event.shiftKey && document.activeElement === controls[0]) {
+              event.preventDefault();
+              controls.at(-1)?.focus();
+            } else if (!event.shiftKey && document.activeElement === controls.at(-1)) {
+              event.preventDefault();
+              controls[0]?.focus();
+            }
+          }}
+          className="record-drawer fixed inset-y-0 right-0 w-full md:w-96 bg-white dark:bg-slate-900 border-l border-slate-200 dark:border-slate-800 shadow-2xl z-50 flex flex-col p-5 overflow-y-auto">
           <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
             <div>
               <span className="text-[10px] font-mono text-slate-400 uppercase">Detalle del Registro</span>
@@ -2193,6 +2332,7 @@ export default function HomePage() {
           </div>
 
           <div className="py-4 space-y-4 flex-1">
+            <p role="status" className="text-sm text-ink-2">{syncStatus === 'saving' ? 'Guardando…' : syncStatus === 'error' ? 'Error al guardar. Revisa la conexión.' : 'Sincronizado'}</p>
             {(() => {
               const allImgs: string[] = [];
               for (const c of columns) {
@@ -2204,8 +2344,12 @@ export default function HomePage() {
               return <DrawerImageGallery urls={allImgs} title={rowTitle} />;
             })()}
 
+            {isPhone && canEdit && <div className="space-y-4">
+              {columns.filter(c => c.type !== 'formula').map(c => <RecordField key={selectedRecord.id + ':' + c.id}
+                column={c} value={selectedRecord.data[c.id]} save={value => handleCellChange(selectedRecord.id, c.id, value)} />)}
+            </div>}
             <div className="space-y-2.5 text-xs">
-              {columns.map((c: any) => {
+              {columns.filter(c => !isPhone || !canEdit || c.type === "formula" || extractImageUrls(selectedRecord.data[c.id], c.name).length > 0 || isWebUrl(selectedRecord.data[c.id])).map((c: any) => {
                 const val = selectedRecord.data[c.id];
                 if (val === null || val === undefined || val === '') return null;
                 if (extractImageUrls(val, c.name).length > 0) return null;
@@ -2253,6 +2397,7 @@ export default function HomePage() {
                 <span>Notas y Bitácora (Markdown)</span>
               </div>
               <textarea
+                aria-label="Notas y bitácora"
                 readOnly={!canEdit}
                 rows={6}
                 value={selectedRecord.content || ''}
@@ -2318,6 +2463,12 @@ export default function HomePage() {
         </div>
       </div>
 
+      <nav aria-label="Navegación móvil" className="mobile-nav shrink-0 grid grid-cols-4 border-t border-line bg-surface text-xs lg:hidden">
+        <button onClick={() => { setIsSidebarOpen(false); handleSelectTab('workspaces'); }}><TableIcon size={20} />Tablas</button>
+        <button onClick={() => { setIsSidebarOpen(false); openDashboardTab(); }}><LayoutDashboard size={20} />Dashboards</button>
+        <button onClick={() => window.dispatchEvent(new Event('fluxtable:search'))}><Search size={20} />Buscar</button>
+        <button onClick={() => setIsSidebarOpen(value => !value)} aria-expanded={isSidebarOpen}><MoreHorizontal size={20} />Más</button>
+      </nav>
       {/* Modal de Papelera */}
       {showTrashModal && (
         <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Calendar, ChevronDown, Check } from 'lucide-react';
 import { DateRangeConfig } from '@/lib/bi/analytics/query-builder';
 
@@ -21,9 +21,22 @@ const PRESETS: Array<{ id: DateRangeConfig['preset']; label: string }> = [
 ];
 
 export function TimeRangePicker({ value, onChange }: TimeRangePickerProps) {
+  const trigger = useRef<HTMLButtonElement>(null);
   const [isOpen, setIsOpen] = useState(false);
   const [customStart, setCustomStart] = useState(value.startDate || '');
   const [customEnd, setCustomEnd] = useState(value.endDate || '');
+
+  useEffect(() => {
+    if (!isOpen) return;
+    function close(event: KeyboardEvent) {
+      if (event.key === 'Escape') {
+        setIsOpen(false);
+        trigger.current?.focus();
+      }
+    }
+    window.addEventListener('keydown', close);
+    return () => window.removeEventListener('keydown', close);
+  }, [isOpen]);
 
   const activePreset = PRESETS.find((p) => p.id === value.preset) || PRESETS[3];
 
@@ -61,7 +74,10 @@ export function TimeRangePicker({ value, onChange }: TimeRangePickerProps) {
   return (
     <div className="relative inline-block text-left">
       <button
+        ref={trigger}
         type="button"
+        aria-expanded={isOpen}
+        aria-haspopup="dialog"
         onClick={() => setIsOpen(!isOpen)}
         className="flex items-center gap-2 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg shadow-sm hover:bg-slate-50 transition-colors"
       >
@@ -71,7 +87,7 @@ export function TimeRangePicker({ value, onChange }: TimeRangePickerProps) {
       </button>
 
       {isOpen && (
-        <div className="absolute right-0 mt-2 w-64 bg-white rounded-xl shadow-xl border border-slate-100 p-2 z-50 animate-in fade-in zoom-in-95 duration-100">
+        <div role="dialog" aria-label="Período del dashboard" className="filter-sheet absolute right-0 mt-2 w-64 bg-white rounded-xl shadow-xl border border-slate-100 p-2 z-50 animate-in fade-in zoom-in-95 duration-100">
           <div className="space-y-1">
             {PRESETS.map((p) => {
               const isSelected = value.preset === p.id;
@@ -100,7 +116,7 @@ export function TimeRangePicker({ value, onChange }: TimeRangePickerProps) {
                   Desde
                 </label>
                 <input
-                  type="date"
+                  type="date" aria-label="Desde"
                   value={customStart}
                   onChange={(e) => setCustomStart(e.target.value)}
                   className="w-full text-xs px-2 py-1 border border-slate-200 rounded-md focus:outline-none focus:border-blue-500"
@@ -111,7 +127,7 @@ export function TimeRangePicker({ value, onChange }: TimeRangePickerProps) {
                   Hasta
                 </label>
                 <input
-                  type="date"
+                  type="date" aria-label="Hasta"
                   value={customEnd}
                   onChange={(e) => setCustomEnd(e.target.value)}
                   className="w-full text-xs px-2 py-1 border border-slate-200 rounded-md focus:outline-none focus:border-blue-500"

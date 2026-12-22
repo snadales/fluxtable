@@ -81,6 +81,7 @@ export const DataGrid: React.FC<DataGridProps> = ({
   });
   const [editingCell, setEditingCell] = useState<{ rowIdx: number; colIdx: number } | null>(null);
   const [editValue, setEditValue] = useState<any>('');
+  const gridRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
   // Menús interactivos
@@ -122,52 +123,49 @@ export const DataGrid: React.FC<DataGridProps> = ({
   // Manejo de Navegación por Teclado
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (!selectedCell) return;
+    const target = e.target as HTMLElement;
+    if (!editingCell && target.getAttribute('role') !== 'gridcell') return;
     const { rowIdx, colIdx } = selectedCell;
+    const focusCell = (r: number, c: number) => {
+      setSelectedCell({ rowIdx: r, colIdx: c });
+      requestAnimationFrame(() => gridRef.current?.querySelector<HTMLElement>(`[data-cell="${r}:${c}"]`)?.focus());
+    };
 
     if (editingCell) {
+      if (target.tagName === 'SELECT' && e.key !== 'Escape') return;
       if (e.key === 'Enter') {
         e.preventDefault();
         commitEdit();
-        if (rowIdx < rows.length - 1) {
-          setSelectedCell({ rowIdx: rowIdx + 1, colIdx });
-        }
+        focusCell(Math.min(rowIdx + 1, rows.length - 1), colIdx);
       } else if (e.key === 'Escape') {
         e.preventDefault();
         setEditingCell(null);
-      } else if (e.key === 'Tab') {
-        e.preventDefault();
-        commitEdit();
-        if (colIdx < columns.length - 1) {
-          setSelectedCell({ rowIdx, colIdx: colIdx + 1 });
-        }
+        focusCell(rowIdx, colIdx);
       }
       return;
     }
 
+    const moveVertical = (offset: number) => {
+      const cells = Array.from(gridRef.current?.querySelectorAll<HTMLElement>(`[data-cell$=":${colIdx}"]`) ?? []);
+      const index = cells.indexOf(target);
+      cells[index + offset]?.focus();
+    };
     switch (e.key) {
       case 'ArrowUp':
         e.preventDefault();
-        if (rowIdx > 0) setSelectedCell({ rowIdx: rowIdx - 1, colIdx });
+        moveVertical(-1);
         break;
       case 'ArrowDown':
         e.preventDefault();
-        if (rowIdx < rows.length - 1) setSelectedCell({ rowIdx: rowIdx + 1, colIdx });
+        moveVertical(1);
         break;
       case 'ArrowLeft':
         e.preventDefault();
-        if (colIdx > 0) setSelectedCell({ rowIdx, colIdx: colIdx - 1 });
+        if (colIdx > 0) focusCell(rowIdx, colIdx - 1);
         break;
       case 'ArrowRight':
         e.preventDefault();
-        if (colIdx < columns.length - 1) setSelectedCell({ rowIdx, colIdx: colIdx + 1 });
-        break;
-      case 'Tab':
-        e.preventDefault();
-        if (e.shiftKey) {
-          if (colIdx > 0) setSelectedCell({ rowIdx, colIdx: colIdx - 1 });
-        } else {
-          if (colIdx < columns.length - 1) setSelectedCell({ rowIdx, colIdx: colIdx + 1 });
-        }
+        if (colIdx < columns.length - 1) focusCell(rowIdx, colIdx + 1);
         break;
       case 'Enter':
         e.preventDefault();
@@ -329,6 +327,7 @@ export const DataGrid: React.FC<DataGridProps> = ({
         const opts = col.options?.options || [];
         return (
           <select
+            aria-label={col.name}
             value={editValue}
             onChange={(e) => {
               setEditValue(e.target.value);
@@ -350,6 +349,7 @@ export const DataGrid: React.FC<DataGridProps> = ({
       return (
         <input
           ref={inputRef}
+          aria-label={col.name}
           type={col.type === 'number' || col.type === 'currency' ? 'number' : 'text'}
           min={col.options?.format === 'percent' ? 0 : undefined}
           max={col.options?.format === 'percent' ? 100 : undefined}
@@ -398,6 +398,7 @@ export const DataGrid: React.FC<DataGridProps> = ({
         return (
           <input
             type="checkbox"
+            aria-label={col.name}
             disabled={!onCellChange}
             checked={Boolean(rawValue)}
             onChange={(e) => onCellChange?.(row.id, col.id, e.target.checked)}
@@ -459,6 +460,12 @@ export const DataGrid: React.FC<DataGridProps> = ({
           return (
             <td
               key={col.id}
+              role="gridcell"
+              aria-colindex={colIdx + 2}
+              aria-selected={isSelected}
+              data-cell={`${rowIdx}:${colIdx}`}
+              tabIndex={isSelected || (rowIdx === 0 && colIdx === 0 && (!selectedCell || selectedCell.rowIdx >= rows.length || selectedCell.colIdx >= columns.length)) ? 0 : -1}
+              onFocus={() => setSelectedCell({ rowIdx, colIdx })}
               onClick={() => setSelectedCell({ rowIdx, colIdx })}
               onDoubleClick={() => startEdit(rowIdx, colIdx)}
               style={{ width: `${col.width}px`, minWidth: `${col.width}px` }}
@@ -482,12 +489,13 @@ export const DataGrid: React.FC<DataGridProps> = ({
 
   return (
     <div
-      tabIndex={0}
+      ref={gridRef}
       onKeyDown={handleKeyDown}
       className="flex flex-col border border-line rounded-xl bg-surface shadow-2xs overflow-hidden outline-none select-none"
     >
       <div className="overflow-x-auto">
-        <table className="w-full border-collapse text-left text-xs">
+        <table role="grid" aria-label="Registros de la tabla" aria-rowcount={2 + (groupedData ? Object.entries(groupedData).reduce((count, [key, group]) =>
+            count + 1 + (collapsedGroups[key] ? 0 : group.length), 0) : rows.length)} aria-colcount={columns.length + 2} className="w-full border-collapse text-left text-xs">
           {/* Header */}
           <thead>
             <tr className="bg-surface-sunken/80 border-b border-line text-ink-2 font-semibold">
@@ -517,6 +525,8 @@ export const DataGrid: React.FC<DataGridProps> = ({
                         setActiveFooterColId(null);
                       }}
                       className="p-0.5 rounded text-ink-3 hover:text-ink hover:bg-surface-sunken transition-colors"
+                      aria-label={`Acciones de columna ${col.name}`}
+                      aria-expanded={activeHeaderColId === col.id}
                       title="Acciones de columna"
                     >
                       <ChevronDown className="w-3.5 h-3.5" />
@@ -643,6 +653,8 @@ export const DataGrid: React.FC<DataGridProps> = ({
                         <div className="flex items-center gap-2">
                           <button
                             type="button"
+                            aria-label={`Grupo ${groupKey}`}
+                            aria-expanded={!isCollapsed}
                             onClick={() =>
                               setCollapsedGroups((prev) => ({
                                 ...prev,
@@ -668,7 +680,7 @@ export const DataGrid: React.FC<DataGridProps> = ({
 
                     {/* Filas del grupo si no está colapsado */}
                     {!isCollapsed &&
-                      groupRows.map((row, idx) => renderRow(row, idx))}
+                      groupRows.map(row => renderRow(row, rows.indexOf(row)))}
                   </React.Fragment>
                 );
               })

@@ -123,7 +123,7 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
 
   if (!isOpen) {
     return (
-      <aside className="w-12 border-r border-line bg-surface flex flex-col items-center py-3 justify-between shrink-0 select-none transition-all duration-200">
+      <aside className="hidden lg:flex w-12 border-r border-line bg-surface flex-col items-center py-3 justify-between shrink-0 select-none transition-all duration-200">
         <div className="flex flex-col items-center gap-3">
           <button
             type="button"
@@ -160,11 +160,11 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
     <>
     {/* Móvil (<768px): el panel abierto flota sobre el contenido; el fondo lo cierra */}
     <div
-      className="md:hidden fixed inset-0 bg-black/40 z-30"
+      className="lg:hidden fixed inset-0 bg-black/40 z-30"
       onClick={onToggle}
       aria-hidden="true"
     />
-    <aside className="w-64 border-r border-line bg-surface flex flex-col h-full shrink-0 select-none transition-all duration-200 z-20 max-md:fixed max-md:inset-y-0 max-md:left-0 max-md:z-40 max-md:w-[85vw] max-md:max-w-72 max-md:shadow-2xl">
+    <aside className="w-64 border-r border-line bg-surface flex flex-col h-full shrink-0 select-none transition-all duration-200 z-20 max-lg:fixed max-lg:inset-y-0 max-lg:left-0 max-lg:z-40 max-lg:w-[85vw] max-lg:max-w-72 max-lg:shadow-2xl">
       {/* 1. Header con Selector de Workspace, Usuario y Botón Colapsar */}
       <div className="border-b border-line p-2.5 space-y-2 shrink-0 bg-surface">
         <div className="flex items-center justify-between">

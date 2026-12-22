@@ -26,7 +26,7 @@ export const FieldsPopover: React.FC<FieldsPopoverProps> = ({
   const visibleCount = columns.filter(c => !hiddenFieldIds.includes(c.id)).length;
 
   return (
-    <div className="absolute top-full left-0 max-w-[90vw] overflow-auto max-h-[55vh] z-40 w-72 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-xl p-4 text-xs space-y-3">
+    <div data-toolbar-popover role="dialog" aria-label="Campos visibles" className="absolute top-full left-0 max-w-[90vw] overflow-auto max-h-[55vh] z-40 w-72 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-xl p-4 text-xs space-y-3">
       <div className="flex items-center justify-between pb-2 border-b border-slate-100 dark:border-slate-800">
         <div>
           <span className="font-semibold text-slate-800 dark:text-white">
@@ -38,7 +38,7 @@ export const FieldsPopover: React.FC<FieldsPopoverProps> = ({
         </div>
         <button
           type="button"
-          onClick={onClose}
+          aria-label="Cerrar campos" onClick={onClose}
           className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
         >
           <X className="w-3.5 h-3.5" />
