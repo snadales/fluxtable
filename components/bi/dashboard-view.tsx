@@ -8,6 +8,7 @@ import {
 import { useDashboardStore } from '@/lib/bi/state/dashboard-store';
 import { TimeRangePicker } from './time-range-picker';
 import { BiCardRenderer } from './bi-card-renderer';
+import { PublicLinks } from '../public-links';
 import { ShareDashboardDialog } from './share-dashboard-dialog';
 import {
   DashboardCapabilities,
@@ -94,7 +95,7 @@ export function DashboardView({ onNewCard, onNavigateToTable, onInspectKpi, curr
 
   const copyLink = async () => {
     try {
-      await navigator.clipboard.writeText(buildDashboardLink(window.location.origin, activeDashboard.code));
+      await navigator.clipboard.writeText(buildDashboardLink(window.location.origin, activeDashboard.id, Math.max(1, activeDashboard.tabs.findIndex((t: { id: string }) => t.id === activeTabId) + 1)));
       setLinkCopied(true);
       setTimeout(() => setLinkCopied(false), 2000);
     } catch {
@@ -146,14 +147,14 @@ export function DashboardView({ onNewCard, onNavigateToTable, onInspectKpi, curr
           <div className="relative flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-600 bg-white border border-slate-200 rounded-lg shadow-xs">
             <Clock className="w-3.5 h-3.5 text-slate-400" />
             <select
-              value={autoRefreshSeconds}
+              aria-label="Actualización automática" value={autoRefreshSeconds}
               onChange={(e) => setAutoRefresh(Number(e.target.value))}
               className="bg-transparent text-xs font-medium focus:outline-none cursor-pointer"
             >
-              <option value={0}>Auto-refresh: Off</option>
-              <option value={30}>Auto-refresh: 30s</option>
-              <option value={60}>Auto-refresh: 1m</option>
-              <option value={300}>Auto-refresh: 5m</option>
+              <option value={0}>Actualizar: manual</option>
+              <option value={30}>Actualizar: 30s</option>
+              <option value={60}>Actualizar: 1m</option>
+              <option value={300}>Actualizar: 5m</option>
             </select>
             {autoRefreshSeconds > 0 && (
               <span className="text-[10px] font-mono text-blue-600 bg-blue-50 px-1 rounded">
@@ -182,6 +183,9 @@ export function DashboardView({ onNewCard, onNavigateToTable, onInspectKpi, curr
             {isKioskMode ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
           </button>
 
+          {activeDashboard.access?.canPublish && (
+            <PublicLinks key={activeDashboard.id} dashboard id={activeDashboard.id} name={activeDashboard.name} />
+          )}
           {/* Compartir (#54) o, si no puede compartir, solo copiar el enlace */}
           {access.canShare ? (
             <button
@@ -311,7 +315,7 @@ export function DashboardView({ onNewCard, onNavigateToTable, onInspectKpi, curr
               else if (width <= 3) colSpan = 'lg:col-span-3';
 
               return (
-                <div key={card.id} className={`${colSpan} min-h-[220px]`}>
+                <div key={card.id} className={`${colSpan} min-w-0 min-h-[220px]`}>
                   <BiCardRenderer 
                     card={card} 
                     onNavigateToTable={onNavigateToTable} 

@@ -185,6 +185,6 @@ describe('utilidades', () => {
     expect(isValidEmail('a@b')).toBe(false);
   });
   it('buildDashboardLink', () => {
-    expect(buildDashboardLink('https://fluxtable.yarken.cl/', 'D003')).toBe('https://fluxtable.yarken.cl/?dashboard=D003&tab=1');
+    expect(buildDashboardLink('https://fluxtable.yarken.cl/', 'D003')).toBe('https://fluxtable.yarken.cl/d/D003?tab=1');
   });
 });

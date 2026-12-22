@@ -34,6 +34,8 @@ export interface DashboardState {
   refreshActiveDashboard: () => Promise<void>;
 }
 
+let selection = 0;
+
 export const useDashboardStore = create<DashboardState>((set, get) => ({
   dashboards: [],
   folders: [],
@@ -67,38 +69,37 @@ export const useDashboardStore = create<DashboardState>((set, get) => ({
         isLoading: false,
       });
 
-      // Si no hay dashboard seleccionado y hay al menos uno, seleccionar el primero
-      if (!get().activeDashboard && dashData.dashboards && dashData.dashboards.length > 0) {
-        get().selectDashboard(dashData.dashboards[0].id);
-      }
     } catch (err: any) {
       set({ error: err.message, isLoading: false });
     }
   },
 
   selectDashboard: async (idOrCode: string) => {
+    const request = ++selection;
     try {
       set({ isLoading: true, error: null });
       const res = await fetch(`/api/bi/dashboards/${idOrCode}`);
       const data = await res.json();
 
+      if (request !== selection) return;
       if (data.dashboard) {
-        const firstTabId = data.dashboard.tabs && data.dashboard.tabs.length > 0
-          ? data.dashboard.tabs[0].id
-          : null;
+        const tabs = data.dashboard.tabs ?? [];
+        const current = get();
+        const keepTab = current.activeDashboard?.id === data.dashboard.id &&
+          tabs.some((tab: { id: string }) => tab.id === current.activeTabId);
 
         set({
           activeDashboard: data.dashboard,
-          activeTabId: firstTabId,
+          activeTabId: keepTab ? current.activeTabId : tabs[0]?.id ?? null,
           crossFilters: {}, // Resetear filtros cruzados al cambiar de dashboard
           autoRefreshSeconds: data.dashboard.autoRefreshInterval || 0,
           isLoading: false,
         });
       } else {
-        set({ error: data.message || 'Dashboard no encontrado', isLoading: false });
+        set({ activeDashboard: null, error: data.message || 'Dashboard no encontrado', isLoading: false });
       }
     } catch (err: any) {
-      set({ error: err.message, isLoading: false });
+      if (request === selection) set({ error: err.message, isLoading: false });
     }
   },
 

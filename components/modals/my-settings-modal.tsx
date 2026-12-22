@@ -288,7 +288,7 @@ export const MySettingsModal: React.FC<MySettingsModalProps> = ({
                 <div className="p-3 rounded-lg bg-slate-900 text-slate-200 font-mono text-[11px] border border-slate-800 space-y-1 relative">
                   <div>{`// Conexión MCP FluxTable`}</div>
                   <div className="text-emerald-400">{`ENDPOINT = "${getBaseUrl()}/api"`}</div>
-                  <div className="text-amber-300">AUTH = "Bearer token_..."</div>
+                  <div className="text-amber-300">AUTH = &quot;Bearer token_...&quot;</div>
                   <button
                     type="button"
                     onClick={() => {

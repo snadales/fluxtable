@@ -194,21 +194,9 @@ export const recordAttachments = pgTable('record_attachments', {
 });
 
 // -----------------------------------------------------------------------------
-// 7. Vistas Guardadas (Views: Grid, Kanban, Form, Detail)
-// -----------------------------------------------------------------------------
-export const views = pgTable('views', {
-  id: uuid('id').defaultRandom().primaryKey(),
-  tableId: uuid('table_id').references(() => tables.id, { onDelete: 'cascade' }).notNull(),
-  name: text('name').notNull(),
-  type: text('type', { enum: ['grid', 'kanban', 'form', 'detail'] }).default('grid').notNull(),
-  order: integer('order').default(0).notNull(),
-  config: jsonb('config').$type<ViewConfig>().default({}).notNull(),
-  isPublic: boolean('is_public').default(false).notNull(),
-  publicToken: text('public_token'),
-  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
-  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
-});
-
+// 7. Vistas Guardadas y Enlaces Públicos
+// Consultar las definiciones views y publicLinks en db/schema.ts.
+// Migraciones: 0007_shared_views y 0008_public_links.
 // -----------------------------------------------------------------------------
 // 8. Registro de Auditoría (Audit Log)
 // -----------------------------------------------------------------------------
@@ -245,7 +233,7 @@ export const apiTokens = pgTable('api_tokens', {
 
 ---
 
-## 4. Tipado de Estructuras JSONB (`FieldOptions` y `ViewConfig`)
+## 4. Tipado de estructuras JSONB y configuración de vistas
 
 ### `FieldOptions`
 ```typescript
@@ -266,8 +254,7 @@ export interface FieldOptions {
   colorNegative?: boolean;      // texto rojo para valores negativos
 
   // Para 'number'
-  numberFormat?: 'decimal' | 'percentage' | 'scientific';
-  suffix?: string;              // ej: " %" o " kg"
+  format?: 'percent';           // 45 = 45 %, escala 0–100
 
   // Para 'date'
   dateFormat?: 'DD/MM/YYYY' | 'YYYY-MM-DD' | 'MM/DD/YYYY';
@@ -285,50 +272,12 @@ export interface FieldOptions {
 }
 ```
 
-### `ViewConfig`
-```typescript
-export interface ViewConfig {
-  // Visibilidad y orden de columnas
-  visibleFields?: string[]; // IDs de campos ordenados
-  columnWidths?: Record<string, number>; // { [fieldId]: widthInPixels }
-  frozenColumnCount?: number; // Celdas fijas a la izquierda
+### Configuración de vistas y enlaces públicos
 
-  // Filtros activos
-  filters?: Array<{
-    id: string;
-    fieldId: string;
-    operator: 'equal' | 'not_equal' | 'contains' | 'not_contains' | 'empty' | 'not_empty' | 'greater' | 'less';
-    value: any;
-  }>;
-  filterConjunction?: 'and' | 'or';
-
-  // Ordenamiento
-  sorts?: Array<{
-    fieldId: string;
-    direction: 'asc' | 'desc';
-  }>;
-
-  // Formateo Condicional de filas/celdas
-  conditionalFormatting?: Array<{
-    id: string;
-    fieldId: string;
-    operator: string;
-    value: any;
-    color: string;
-    applyTo: 'cell' | 'row';
-  }>;
-
-  // Específico para Kanban
-  kanbanGroupByFieldId?: string; // Campo 'select' obligatorio
-
-  // Específico para Formulario
-  formTitle?: string;
-  formDescription?: string;
-  submitButtonText?: string;
-  showSuccessMessage?: boolean;
-  successMessage?: string;
-}
-```
+- `views` identifica cada vista por UUID y tabla. `config` contiene la configuración JSONB versionada. `scope` distingue `shared` (por defecto) y `personal`. Una vista personal tiene `owner_id`. Solo una vista compartida por tabla puede ser predeterminada. `is_locked`, `created_by`, `updated_by` y `updated_at` registran bloqueo y cambios.
+- `public_links` almacena la clase y el recurso, `token_hash` (huella SHA-256 de 32 bytes y única), opciones JSONB, autor, fechas, revocación y contadores de uso y límites. La migración 0008 elimina `views.is_public` y `views.public_token`.
+- Las definiciones vigentes están en [db/schema.ts](../db/schema.ts), [0007_shared_views.sql](../db/migrations/0007_shared_views.sql) y [0008_public_links.sql](../db/migrations/0008_public_links.sql). El esquema de configuración de vistas está en [lib/grid-view-config.ts](../lib/grid-view-config.ts).
+- Para la compatibilidad v0/v1 y concurrencia, consulta [Rutas y vistas guardadas](fase_2_3_rutas_y_vistas.md#contrato-de-persistencia-y-api). Para la proyección de datos y el ciclo de vida del enlace, consulta [Enlaces públicos](enlaces_publicos.md).
 
 ---
 

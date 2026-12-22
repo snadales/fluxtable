@@ -1,81 +1,64 @@
+import { signedAttachmentUrl, validAttachmentUrl } from '@/lib/storage/attachment-url';
 import { NextRequest, NextResponse } from 'next/server';
 import { defaultStorage } from '@/lib/storage';
+import { attachmentType } from '@/lib/storage/attachment-type';
+import { requireAuth } from '@/lib/auth/auth-guard';
+import { authorizeAttachment, missingAttachment } from '@/lib/auth/attachment-access';
+import { isUuid } from '@/lib/auth/database-access';
 import { db, schema } from '@/db';
 import { eq } from 'drizzle-orm';
-import path from 'path';
 
-export async function GET(
-  req: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
-) {
+type Context = { params: Promise<{ id: string }> };
+
+async function resolveAttachment(req: NextRequest, { params }: Context) {
+  const auth = await requireAuth(req);
+  if (!auth.authenticated) return auth.response;
+  const { id } = await params;
+  if (!isUuid(id)) return missingAttachment();
+  const attachment = await db.query.recordAttachments.findFirst({
+    where: eq(schema.recordAttachments.id, id),
+  });
+  if (!attachment) return missingAttachment();
+  const { recordId, fieldId } = attachment;
+  const denied = await authorizeAttachment(auth.user, recordId, fieldId, 'viewer');
+  if (denied) return denied;
+
+  return attachment;
+}
+
+// Renueva una URL sin volver a subir el archivo.
+export async function POST(req: NextRequest, context: Context) {
+  const target = await resolveAttachment(req, context);
+  if (target instanceof Response) return target;
+  return NextResponse.json({ url: signedAttachmentUrl(target) }, {
+    headers: { 'Cache-Control': 'private, no-store' },
+  });
+}
+
+export async function GET(req: NextRequest, context: Context) {
+  const target = await resolveAttachment(req, context);
+  if (target instanceof Response) return target;
+  // Se conserva el GET privado por UUID. Una firma presentada siempre se verifica.
+  const params = req.nextUrl.searchParams;
+  if ((params.has('signature') || params.has('expires')) && !validAttachmentUrl(target, params)) {
+    return missingAttachment();
+  }
+  const { storagePath, filename } = target;
   try {
-    const { id } = await params;
-
-    // Validación Anti-Path-Traversal estricta
-    const cleanId = path.basename(id);
-    if (!cleanId || cleanId !== id || cleanId.includes('..') || cleanId.includes('/') || cleanId.includes('\\')) {
-      return NextResponse.json(
-        { error: 'INVALID_IDENTIFIER', message: 'Identificador de archivo no válido' },
-        { status: 400 }
-      );
-    }
-
-    let storagePath = '';
-    let filename = 'file';
-    let mimeType = 'application/octet-stream';
-
-    // 1. Buscar en BD si es formato UUID
-    if (cleanId.includes('-') && cleanId.length === 36) {
-      const [attachment] = await db
-        .select()
-        .from(schema.recordAttachments)
-        .where(eq(schema.recordAttachments.id, cleanId as any));
-
-      if (attachment) {
-        storagePath = attachment.storagePath;
-        filename = attachment.filename;
-        mimeType = attachment.mimeType;
-      }
-    }
-
-    // 2. Si no es UUID o no se encontró en BD, resolver en directorio base de uploads
-    if (!storagePath) {
-      const basePath = process.env.LOCAL_STORAGE_PATH || path.join(process.cwd(), 'data', 'uploads');
-      const resolvedPath = path.resolve(basePath, cleanId);
-
-      // Verificar que la ruta resuelta permanezca estrictamente dentro del basePath
-      if (!resolvedPath.startsWith(path.resolve(basePath))) {
-        return NextResponse.json(
-          { error: 'ACCESS_DENIED', message: 'Acceso no permitido fuera del directorio de almacenamiento' },
-          { status: 403 }
-        );
-      }
-
-      storagePath = resolvedPath;
-      filename = cleanId;
-    }
-
-    const fileBuffer = await defaultStorage.read(storagePath);
-
-    return new NextResponse(new Uint8Array(fileBuffer), {
-      status: 200,
+    const buffer = await defaultStorage.read(storagePath);
+    const mime = attachmentType(buffer, filename) ?? 'application/octet-stream';
+    const disposition = mime.startsWith('image/') ? 'inline' : 'attachment';
+    return new NextResponse(new Uint8Array(buffer), {
       headers: {
-        'Content-Type': mimeType,
-        'Content-Disposition': `inline; filename="${encodeURIComponent(filename)}"`,
-        'Cache-Control': 'public, max-age=86400, immutable',
+        'Content-Type': mime,
+        'Content-Disposition': `${disposition}; filename="${encodeURIComponent(filename)}"`,
+        'Cache-Control': 'private, no-store',
         'X-Content-Type-Options': 'nosniff',
+        'Content-Security-Policy': "default-src 'none'; sandbox",
       },
     });
-  } catch (err: any) {
-    if (err.code === 'ENOENT') {
-      return NextResponse.json(
-        { error: 'FILE_NOT_FOUND', message: 'El archivo solicitado no existe' },
-        { status: 404 }
-      );
-    }
-    return NextResponse.json(
-      { error: 'RETRIEVAL_FAILED', message: err.message || 'Error al obtener el archivo' },
-      { status: 500 }
-    );
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return missingAttachment();
+    return NextResponse.json({ error: 'RETRIEVAL_FAILED' }, { status: 500 });
   }
 }

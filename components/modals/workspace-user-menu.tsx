@@ -1,5 +1,7 @@
 'use client';
 
+import { logout } from '@/lib/pwa-session';
+
 import React, { useState } from 'react';
 import { 
   Search, Check, Plus, Settings, User, LogOut, ShieldCheck, ChevronRight
@@ -189,10 +191,14 @@ export const WorkspaceUserMenu: React.FC<WorkspaceUserMenuProps> = ({
 
           <a
             href="/login"
+            onClick={event => {
+              event.preventDefault();
+              void logout(user.isZeroTrust ? '/cdn-cgi/access/logout' : '/login').catch(() => alert('No se pudo cerrar la sesión. Reintenta.'));
+            }}
             className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-slate-500 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors text-left"
           >
             <LogOut className="w-3.5 h-3.5" />
-            <span>Log out</span>
+            <span>Cerrar sesión</span>
           </a>
         </div>
       </div>

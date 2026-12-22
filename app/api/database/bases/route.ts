@@ -1,17 +1,18 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/db';
-import { bases, workspaces } from '@/db/schema';
-import { isNull, desc, eq, asc } from 'drizzle-orm';
+import { bases } from '@/db/schema';
+import { isNull, desc, eq, asc, and, inArray } from 'drizzle-orm';
+
+import { authorizeBase, workspaceScope } from '@/lib/auth/database-access';
 
 export async function GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url);
     const workspaceId = searchParams.get('workspace_id');
 
-    let queryWhere = isNull(bases.deletedAt);
-    if (workspaceId) {
-      queryWhere = eq(bases.workspaceId, workspaceId as any);
-    }
+    const scope = await workspaceScope(request, 'viewer', workspaceId ?? undefined);
+    if (!scope.authenticated) return scope.response;
+    const queryWhere = and(isNull(bases.deletedAt), inArray(bases.workspaceId, scope.ids));
 
     const allBases = await db.query.bases.findMany({
       where: queryWhere,
@@ -34,16 +35,9 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'El nombre del módulo es requerido' }, { status: 400 });
     }
 
-    let targetWsId = workspaceId;
-    if (!targetWsId) {
-      const firstWs = await db.query.workspaces.findFirst({
-        where: isNull(workspaces.deletedAt),
-      });
-      if (!firstWs) {
-        return NextResponse.json({ error: 'No se encontró un workspace activo' }, { status: 400 });
-      }
-      targetWsId = firstWs.id;
-    }
+    const scope = await workspaceScope(request, 'admin', workspaceId ?? undefined);
+    if (!scope.authenticated) return scope.response;
+    const targetWsId = scope.ids[0];
 
     const [created] = await db
       .insert(bases)
@@ -77,6 +71,8 @@ export async function PATCH(request: NextRequest) {
       return NextResponse.json({ error: 'ID del módulo requerido' }, { status: 400 });
     }
 
+    const access = await authorizeBase(request, targetId, 'admin');
+    if (!access.authenticated) return access.response;
     const updateData: Record<string, any> = { updatedAt: new Date() };
     if (name !== undefined) updateData.name = name.trim();
     if (description !== undefined) updateData.description = description?.trim() || null;
@@ -110,6 +106,8 @@ export async function DELETE(request: NextRequest) {
       return NextResponse.json({ error: 'ID del módulo requerido' }, { status: 400 });
     }
 
+    const access = await authorizeBase(request, id, 'admin');
+    if (!access.authenticated) return access.response;
     const [deleted] = await db
       .update(bases)
       .set({ deletedAt: new Date() })

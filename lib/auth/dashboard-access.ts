@@ -3,9 +3,10 @@
  * Las reglas viven en `dashboard-permissions.ts` (puras).
  */
 import { NextResponse } from 'next/server';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { db } from '@/db';
-import { biDashboards, biCards, dashboardShares } from '@/db/schema';
+import { hasRole } from './database-access';
+import { biDashboards, biCards, dashboardShares, workspaceMembers, workspaces } from '@/db/schema';
 import {
   Actor,
   DashboardCapabilities,
@@ -144,4 +145,15 @@ export async function dashboardsByIds(ids: string[]) {
 /** Convierte el usuario autenticado (auth-guard) en el actor que usan las reglas de permisos. */
 export function actorOf(user: { id: string; email: string; role: string; isApiToken?: boolean }): Actor {
   return { id: user.id, email: user.email, role: user.role, isApiToken: Boolean(user.isApiToken) };
+}
+
+// Compartir por correo y publicar son permisos independientes. Incluso un
+// superadmin necesita membresía real para publicar datos del workspace.
+export async function publicationAccess(actor: Actor, workspaceId: string) {
+  if (actor.isApiToken || !['member', 'superadmin'].includes(actor.role)) return 403;
+  const [membership] = await db.select({ role: workspaceMembers.role }).from(workspaceMembers)
+    .innerJoin(workspaces, eq(workspaces.id, workspaceMembers.workspaceId))
+    .where(and(eq(workspaces.id, workspaceId), eq(workspaceMembers.userId, actor.id), isNull(workspaces.deletedAt)));
+  if (!membership) return 404;
+  return hasRole(membership.role, 'editor') ? 200 : 403;
 }

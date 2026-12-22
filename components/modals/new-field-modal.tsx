@@ -2,10 +2,37 @@
 
 import React, { useState } from 'react';
 import { 
-  X, Plus, Type, Hash, DollarSign, Calendar, List, Star, BarChart3, CheckSquare, Trash2
+  X, Plus, Percent, Type, Hash, DollarSign, Calendar, List, Star, BarChart3, CheckSquare, Trash2
 } from 'lucide-react';
 
+import type { ColumnDef } from '@/components/grid/data-grid';
+import { formatNumber } from '@/lib/formatters';
+
+interface Preview {
+  revision: string;
+  affected: number;
+  failed: number;
+  samples: { id: string; before: unknown; after: unknown }[];
+  failures: { id: string; value: unknown }[];
+}
+
+function downloadFailures(failures: Preview['failures']) {
+  const quote = (value: unknown) => {
+    const text = String(value);
+    const safe = /^\s*[=+@-]/.test(text) ? "'" + text : text;
+    return '"' + safe.replaceAll('"', '""') + '"';
+  };
+  const csv = ['Registro,Valor original', ...failures.map(f => quote(f.id) + ',' + quote(f.value))].join('\r\n');
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8' }));
+  link.download = 'valores-incompatibles.csv';
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+}
+
 interface NewFieldModalProps {
+  column?: ColumnDef;
+  onConverted: (snapshotId: string) => void;
   isOpen: boolean;
   onClose: () => void;
   onCreate: (field: {
@@ -19,6 +46,7 @@ interface NewFieldModalProps {
 const FIELD_TYPES = [
   { id: 'text', label: 'Texto', icon: Type, desc: 'Texto corto o notas' },
   { id: 'number', label: 'Número', icon: Hash, desc: 'Entero o decimal' },
+  { id: 'percent', label: 'Porcentaje', icon: Percent, desc: '45 se muestra como 45 %' },
   { id: 'currency', label: 'Moneda', icon: DollarSign, desc: 'Valores monetarios ($ / US$)' },
   { id: 'date', label: 'Fecha', icon: Calendar, desc: 'Día, mes y año' },
   { id: 'select', label: 'Selección', icon: List, desc: 'Opciones de lista desplegable' },
@@ -31,17 +59,25 @@ export const NewFieldModal: React.FC<NewFieldModalProps> = ({
   isOpen,
   onClose,
   onCreate,
+  column,
+  onConverted,
 }) => {
-  const [name, setName] = useState('');
-  const [type, setType] = useState('text');
-  const [currencySymbol, setCurrencySymbol] = useState('$');
-  const [selectOptions, setSelectOptions] = useState<Array<{ id: string; value: string; color: string }>>([
+  const [name, setName] = useState(column?.name ?? '');
+  const [type, setType] = useState<string>(column?.options?.format === 'percent' ? 'percent' : column?.type ?? 'text');
+  const [preview, setPreview] = useState<Preview | null>(null);
+  const [currencySymbol, setCurrencySymbol] = useState<string>(column?.options?.currencySymbol ?? '$');
+  const [selectOptions, setSelectOptions] = useState<Array<{ id: string; value: string; color: string }>>(column?.options?.options ?? [
     { id: 'opt_1', value: 'Pendiente', color: 'yellow' },
     { id: 'opt_2', value: 'Completado', color: 'green' },
   ]);
   const [newOptionValue, setNewOptionValue] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const previewRef = React.useRef<HTMLElement>(null);
+  React.useEffect(() => {
+    if (preview) previewRef.current?.focus();
+  }, [preview]);
 
   if (!isOpen) return null;
 
@@ -78,7 +114,9 @@ export const NewFieldModal: React.FC<NewFieldModalProps> = ({
       let options: Record<string, any> = {};
       let width = 160;
 
-      if (type === 'currency') {
+      if (type === 'percent') {
+        options = { format: 'percent' };
+      } else if (type === 'currency') {
         options = {
           currencySymbol,
           precision: currencySymbol === 'US$' ? 2 : 0,
@@ -94,12 +132,29 @@ export const NewFieldModal: React.FC<NewFieldModalProps> = ({
         width = 150;
       }
 
-      await onCreate({
-        name: name.trim(),
-        type,
-        options,
-        width,
-      });
+      const targetType = type === 'percent' ? 'number' : type;
+      if (column?.type === 'number' && targetType === 'number') {
+        options = { ...column.options, format: type === 'percent' ? 'percent' : undefined };
+      }
+      if (column) {
+        const res = await fetch(`/api/database/fields/${column.fieldId}/convert`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ targetType, options, dryRun: !preview, revision: preview?.revision }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          setPreview(null);
+          throw new Error([data.error, ...(data.dependencies ?? [])].join(' · '));
+        }
+        if (!preview) {
+          setPreview(data);
+          return;
+        }
+        onConverted(data.snapshotId);
+      } else {
+        await onCreate({ name: name.trim(), type: targetType, options, width });
+      }
 
       setName('');
       onClose();
@@ -126,7 +181,7 @@ export const NewFieldModal: React.FC<NewFieldModalProps> = ({
             </div>
             <div>
               <h2 id="new-field-title" className="font-bold text-sm text-slate-900 dark:text-white">
-                Agregar Nueva Columna
+                {column ? 'Editar campo' : 'Agregar nueva columna'}
               </h2>
               <p className="text-[11px] text-slate-500">
                 Define el tipo de dato y formato para la columna
@@ -136,6 +191,8 @@ export const NewFieldModal: React.FC<NewFieldModalProps> = ({
           <button
             type="button"
             onClick={onClose}
+            disabled={isSubmitting}
+            aria-label="Cerrar"
             className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800"
           >
             <X className="w-4 h-4" />
@@ -158,13 +215,15 @@ export const NewFieldModal: React.FC<NewFieldModalProps> = ({
               type="text"
               required
               placeholder="ej: Proveedor, Comentarios, Fecha Emisión"
+              readOnly={!!column}
               value={name}
               onChange={(e) => setName(e.target.value)}
               className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-blue-500"
-              autoFocus
+              autoFocus={!column}
             />
           </div>
 
+          <fieldset disabled={isSubmitting || !!preview} className="space-y-4">
           {/* Selector de Tipo */}
           <div>
             <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
@@ -177,6 +236,7 @@ export const NewFieldModal: React.FC<NewFieldModalProps> = ({
                   <button
                     key={id}
                     type="button"
+                    aria-pressed={isSelected}
                     onClick={() => setType(id)}
                     className={`flex items-start gap-2.5 p-2 rounded-lg border transition-all text-left ${
                       isSelected
@@ -264,6 +324,29 @@ export const NewFieldModal: React.FC<NewFieldModalProps> = ({
             </div>
           )}
 
+          </fieldset>
+          {preview && (
+            <section ref={previewRef} tabIndex={-1} aria-label="Vista previa" className="space-y-2 rounded-lg border border-line p-3">
+              <p role="status">{preview.affected} filas compatibles · {preview.failed} con errores</p>
+              {preview.samples.map(sample => (
+                <div key={sample.id} className="break-all">
+                  {String(sample.before ?? '') || 'Vacío'} → {sample.after == null ? 'Vacío' :
+                    type === 'percent' ? formatNumber(String(sample.after), 'percent') : String(sample.after)}
+                </div>
+              ))}
+              {preview.failed > 0 && (
+                <div className="text-red-700">
+                  <p>Corrige los valores incompatibles antes de guardar.</p>
+                  <button type="button" className="underline" onClick={() => downloadFailures(preview.failures)}>
+                    Descargar errores en CSV
+                  </button>
+                </div>
+              )}
+              <button type="button" disabled={isSubmitting} className="text-accent underline"
+                onClick={() => setPreview(null)}>Cambiar opciones</button>
+            </section>
+          )}
+
           {/* Footer */}
           <div className="pt-4 border-t border-slate-100 dark:border-slate-800 flex items-center justify-end gap-2">
             <button
@@ -276,11 +359,11 @@ export const NewFieldModal: React.FC<NewFieldModalProps> = ({
             </button>
             <button
               type="submit"
-              disabled={isSubmitting}
+              disabled={isSubmitting || !!preview?.failed}
               className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold flex items-center gap-1.5 shadow-sm transition-all disabled:opacity-50"
             >
               <Plus className="w-4 h-4" />
-              <span>{isSubmitting ? 'Guardando...' : 'Agregar Columna'}</span>
+              <span>{isSubmitting ? 'Procesando…' : !column ? 'Agregar columna' : preview ? 'Guardar conversión' : 'Vista previa'}</span>
             </button>
           </div>
         </form>

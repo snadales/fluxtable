@@ -50,7 +50,16 @@ export const DocumentTabBar: React.FC<DocumentTabBarProps> = ({
   };
 
   return (
-    <div className="h-10 bg-slate-100/90 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 flex items-center px-2 gap-1 overflow-x-auto no-scrollbar shrink-0 select-none">
+    <>
+    <div className="flex gap-1 px-2 bg-surface md:hidden">
+      <select aria-label="Documento abierto" className="min-h-11 min-w-0 flex-1 bg-surface" value={activeTabId}
+        onChange={e => onSelectTab(e.target.value)}>
+        {tabs.map(tab => <option key={tab.id} value={tab.id}>{tab.title}</option>)}
+      </select>
+      {tabs.find(tab => tab.id === activeTabId)?.closable &&
+        <button aria-label="Cerrar documento" onClick={() => onCloseTab(activeTabId)}><X size={18} /></button>}
+    </div>
+    <div className="hidden md:flex h-12 bg-slate-100/90 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 items-center px-2 gap-1 overflow-x-auto no-scrollbar shrink-0 select-none">
       {tabs.map((tab) => {
         const isActive = tab.id === activeTabId;
 
@@ -58,6 +67,9 @@ export const DocumentTabBar: React.FC<DocumentTabBarProps> = ({
           <div
             key={tab.id}
             onClick={() => onSelectTab(tab.id)}
+            onKeyDown={e => { if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); onSelectTab(tab.id); } }}
+            tabIndex={0}
+            aria-current={isActive ? "page" : undefined}
             className={`group relative flex items-center gap-2 px-3 py-1.5 h-8 text-xs font-medium rounded-t-md transition-all cursor-pointer shrink-0 border-t border-x ${
               isActive
                 ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white border-slate-200 dark:border-slate-700 border-b-transparent shadow-xs -mb-[1px] z-10'
@@ -100,5 +112,6 @@ export const DocumentTabBar: React.FC<DocumentTabBarProps> = ({
         );
       })}
     </div>
+    </>
   );
 };

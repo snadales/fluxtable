@@ -3,7 +3,7 @@ import { requireAuth } from '@/lib/auth/auth-guard';
 import { db } from '@/db';
 import { biDashboards, biDashboardTabs, biCards, biThresholds } from '@/db/schema';
 import { eq, asc, inArray } from 'drizzle-orm';
-import { actorOf, authorizeDashboard } from '@/lib/auth/dashboard-access';
+import { actorOf, authorizeDashboard, publicationAccess } from '@/lib/auth/dashboard-access';
 
 export async function GET(
   req: NextRequest,
@@ -46,7 +46,7 @@ export async function GET(
         tabs,
         cards: cardsWithThresholds,
         // Capacidades del usuario actual sobre este dashboard: la UI oculta controles según esto.
-        access: caps,
+        access: { ...caps, canPublish: await publicationAccess(actorOf(auth.user), dashboard.workspaceId) === 200 },
       },
     });
   } catch (err: any) {

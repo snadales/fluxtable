@@ -1,5 +1,7 @@
 'use client';
 
+import { logout } from '@/lib/pwa-session';
+
 /**
  * Vista reducida para usuarios invitados (rol global `shared`, #54): solo los dashboards compartidos
  * con ellos. Sin tablas, catálogo, carpetas ni administración (el servidor también lo bloquea).
@@ -23,13 +25,7 @@ export function SharedDashboardsShell({ user }: SharedDashboardsShellProps) {
       const st = useDashboardStore.getState();
       // Si el enlace directo no abrió uno, se abre el primero compartido.
       if (!st.activeDashboard && st.dashboards?.length) {
-        let pending = false;
-        try {
-          pending = Boolean(sessionStorage.getItem('ft_deeplink'));
-        } catch {
-          /* sin sessionStorage */
-        }
-        if (!pending) await selectDashboard(st.dashboards[0].id);
+        if (!location.pathname.startsWith('/d/')) await selectDashboard(st.dashboards[0].id);
       }
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -51,6 +47,10 @@ export function SharedDashboardsShell({ user }: SharedDashboardsShellProps) {
             </span>
             <a
               href="/cdn-cgi/access/logout"
+              onClick={event => {
+                event.preventDefault();
+                void logout('/cdn-cgi/access/logout').catch(() => alert('No se pudo cerrar la sesión. Reintenta.'));
+              }}
               className="inline-flex items-center gap-1 text-xs text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded"
             >
               <LogOut className="w-3.5 h-3.5" aria-hidden="true" />

@@ -56,7 +56,7 @@ export function ShareDashboardDialog({ isOpen, onClose, dashboard, access, curre
   const [notice, setNotice] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
 
-  const link = typeof window !== 'undefined' ? buildDashboardLink(window.location.origin, dashboard.code) : '';
+  const link = typeof window !== 'undefined' ? buildDashboardLink(window.location.origin, dashboard.id, Number(new URLSearchParams(window.location.search).get('tab')) || 1) : '';
   const me = normalizeEmail(currentUser?.email ?? '');
 
   const load = useCallback(async () => {

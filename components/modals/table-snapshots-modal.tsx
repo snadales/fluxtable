@@ -8,6 +8,7 @@ interface SnapshotItem {
   name: string;
   tableId: string;
   createdAt: string;
+  isConversion?: boolean;
 }
 
 interface TableSnapshotsModalProps {
@@ -81,7 +82,7 @@ export const TableSnapshotsModal: React.FC<TableSnapshotsModalProps> = ({
   };
 
   const handleRestore = async (snapshot: SnapshotItem) => {
-    if (!confirm(`¿Estás seguro de restaurar la tabla desde '${snapshot.name}'? Los registros actuales serán reemplazados por los de esta copia.`)) {
+    if (!confirm(snapshot.isConversion ? `¿Deshacer «${snapshot.name}» solo en esa columna?` : `¿Estás seguro de restaurar la tabla desde '${snapshot.name}'? Los registros actuales serán reemplazados por los de esta copia.`)) {
       return;
     }
     setRestoringId(snapshot.id);
@@ -94,7 +95,7 @@ export const TableSnapshotsModal: React.FC<TableSnapshotsModalProps> = ({
         setMessage({ text: `Restauración exitosa: ${data.restoredCount} registros recuperados`, type: 'success' });
         if (onSnapshotRestored) onSnapshotRestored();
       } else {
-        setMessage({ text: 'Error al restaurar snapshot', type: 'error' });
+        setMessage({ text: (await res.json()).error || 'Error al restaurar la copia', type: 'error' });
       }
     } catch {
       setMessage({ text: 'Error de red al restaurar', type: 'error' });

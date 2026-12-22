@@ -435,20 +435,22 @@ export const WorkspacesDashboard: React.FC<WorkspacesDashboardProps> = ({
             </select>
 
             {/* Create Workspace Button */}
-            <button
+            {user.role === 'superadmin' && <button
               type="button"
               onClick={onCreateWorkspace}
               className="px-3 py-1.5 bg-accent hover:bg-accent-strong text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 shadow-sm transition-all"
             >
               <Plus className="w-3.5 h-3.5" />
               <span>Crear workspace</span>
-            </button>
+            </button>}
           </div>
         </header>
 
         {/* Workspaces Scrollable List */}
         <div className="flex-1 overflow-y-auto p-8 space-y-8">
           {visibleWorkspaces.map((ws) => {
+            const canManage = ws.role === 'owner' || ws.role === 'admin';
+            const canEdit = canManage || ws.role === 'editor';
             const isCollapsed = !!collapsedWorkspaces[ws.id];
             const filteredBases = ws.bases.filter((b) => {
               const matchesSearch = b.name.toLowerCase().includes(searchQuery.toLowerCase());
@@ -487,30 +489,30 @@ export const WorkspacesDashboard: React.FC<WorkspacesDashboardProps> = ({
 
                   {/* Actions Right */}
                   <div className="flex items-center gap-2 relative">
-                    <button
+                    {canManage && <button
                       type="button"
                       onClick={() => onCreateDatabase(ws.id)}
                       className="px-2.5 py-1 text-xs font-semibold rounded-lg bg-surface border border-line text-ink hover:bg-surface-sunken flex items-center gap-1 shadow-2xs transition-colors"
                     >
                       <Plus className="w-3.5 h-3.5" />
                       <span>Nuevo Módulo</span>
-                    </button>
+                    </button>}
 
-                    <button
+                    {canManage && <button
                       type="button"
                       onClick={(e) => handleOpenMembers(ws.id, ws.name, 'workspace', e)}
                       className="px-2.5 py-1 text-xs font-medium rounded-lg bg-surface border border-line text-ink hover:bg-surface-sunken shadow-2xs transition-colors"
                     >
                       Miembros
-                    </button>
+                    </button>}
 
-                    <button
+                    {canManage && <button
                       type="button"
                       onClick={(e) => handleOpenSettings(ws.id, ws.name, 'workspace', e)}
                       className="px-2.5 py-1 text-xs font-medium rounded-lg bg-surface border border-line text-ink hover:bg-surface-sunken shadow-2xs transition-colors"
                     >
                       Ajustes
-                    </button>
+                    </button>}
 
                     {/* Menú de 3 puntos del Workspace (Print 8) */}
                     <button
@@ -543,7 +545,7 @@ export const WorkspacesDashboard: React.FC<WorkspacesDashboardProps> = ({
                           <Download className="w-3.5 h-3.5 text-ink-3" />
                           <span>Exportar datos</span>
                         </button>
-                        <button
+                        {canEdit && <button
                           type="button"
                           onClick={() => {
                             alert('Seleccione archivo JSON/CSV para importar...');
@@ -553,32 +555,32 @@ export const WorkspacesDashboard: React.FC<WorkspacesDashboardProps> = ({
                         >
                           <Upload className="w-3.5 h-3.5 text-ink-3" />
                           <span>Importar datos</span>
-                        </button>
-                        <button
+                        </button>}
+                        {canManage && <button
                           type="button"
                           onClick={(e) => handleOpenRename(ws.id, ws.name, 'workspace', e)}
                           className="w-full px-3 py-1.5 flex items-center gap-2.5 hover:bg-surface-sunken text-left"
                         >
                           <Edit3 className="w-3.5 h-3.5 text-ink-3" />
                           <span>Renombrar espacio</span>
-                        </button>
-                        <button
+                        </button>}
+                        {canManage && <button
                           type="button"
                           onClick={(e) => handleOpenSettings(ws.id, ws.name, 'workspace', e)}
                           className="w-full px-3 py-1.5 flex items-center gap-2.5 hover:bg-surface-sunken text-left"
                         >
                           <Settings className="w-3.5 h-3.5 text-ink-3" />
                           <span>Ajustes</span>
-                        </button>
-                        <button
+                        </button>}
+                        {canManage && <button
                           type="button"
                           onClick={(e) => handleOpenMembers(ws.id, ws.name, 'workspace', e)}
                           className="w-full px-3 py-1.5 flex items-center gap-2.5 hover:bg-surface-sunken text-left"
                         >
                           <Users className="w-3.5 h-3.5 text-ink-3" />
                           <span>Miembros</span>
-                        </button>
-                        <button
+                        </button>}
+                        {canEdit && <button
                           type="button"
                           onClick={() => {
                             onOpenTrash();
@@ -588,7 +590,7 @@ export const WorkspacesDashboard: React.FC<WorkspacesDashboardProps> = ({
                         >
                           <Trash2 className="w-3.5 h-3.5 text-ink-3" />
                           <span>Ver papelera</span>
-                        </button>
+                        </button>}
                       </div>
                     )}
 
@@ -706,14 +708,14 @@ export const WorkspacesDashboard: React.FC<WorkspacesDashboardProps> = ({
                                               <Folder className="w-3.5 h-3.5 text-ink-3" />
                                               <span>Explorar módulo</span>
                                             </button>
-                                            <button
+                                            {canManage && <button
                                               type="button"
                                               onClick={(e) => handleOpenMembers(b.id, b.name, 'base', e)}
                                               className="w-full px-3 py-1.5 flex items-center gap-2.5 hover:bg-surface-sunken text-left"
                                             >
                                               <Users className="w-3.5 h-3.5 text-ink-3" />
                                               <span>Gestionar miembros</span>
-                                            </button>
+                                            </button>}
                                             <button
                                               type="button"
                                               onClick={(e) => handleOpenApiDocs(b, e)}
@@ -722,15 +724,15 @@ export const WorkspacesDashboard: React.FC<WorkspacesDashboardProps> = ({
                                               <FileText className="w-3.5 h-3.5 text-ink-3" />
                                               <span>Ver documentos API</span>
                                             </button>
-                                            <button
+                                            {canManage && <button
                                               type="button"
                                               onClick={(e) => handleOpenRename(b.id, b.name, 'base', e)}
                                               className="w-full px-3 py-1.5 flex items-center gap-2.5 hover:bg-surface-sunken text-left"
                                             >
                                               <Edit3 className="w-3.5 h-3.5 text-ink-3" />
                                               <span>Renombrar</span>
-                                            </button>
-                                            <button
+                                            </button>}
+                                            {canManage && <button
                                               type="button"
                                               onClick={(e) => {
                                                 e.stopPropagation();
@@ -741,8 +743,8 @@ export const WorkspacesDashboard: React.FC<WorkspacesDashboardProps> = ({
                                             >
                                               <Copy className="w-3.5 h-3.5 text-ink-3" />
                                               <span>Duplicar</span>
-                                            </button>
-                                            <button
+                                            </button>}
+                                            {canManage && <button
                                               type="button"
                                               onClick={(e) => {
                                                 e.stopPropagation();
@@ -753,8 +755,8 @@ export const WorkspacesDashboard: React.FC<WorkspacesDashboardProps> = ({
                                             >
                                               <Camera className="w-3.5 h-3.5 text-ink-3" />
                                               <span>Instantáneas</span>
-                                            </button>
-                                            <button
+                                            </button>}
+                                            {canEdit && <button
                                               type="button"
                                               onClick={(e) => {
                                                 e.stopPropagation();
@@ -765,8 +767,8 @@ export const WorkspacesDashboard: React.FC<WorkspacesDashboardProps> = ({
                                             >
                                               <Trash2 className="w-3.5 h-3.5 text-ink-3" />
                                               <span>Ver basura</span>
-                                            </button>
-                                            <button
+                                            </button>}
+                                            {canManage && <button
                                               type="button"
                                               onClick={(e) => {
                                                 e.stopPropagation();
@@ -779,7 +781,7 @@ export const WorkspacesDashboard: React.FC<WorkspacesDashboardProps> = ({
                                             >
                                               <Trash2 className="w-3.5 h-3.5 text-error" />
                                               <span>Borrar</span>
-                                            </button>
+                                            </button>}
                                           </div>
                                         )}
                                       </div>

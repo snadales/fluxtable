@@ -1,5 +1,6 @@
 'use client';
 
+import { safeNext } from '@/lib/navigation';
 import React, { useState, useEffect, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
@@ -37,7 +38,7 @@ function LoginForm() {
 
   const handleGoogleLogin = () => {
     // Redirección directa al endpoint de Google OAuth
-    window.location.href = '/api/auth/google';
+    window.location.href = '/api/auth/google?next=' + encodeURIComponent(safeNext(searchParams.get('next')));
   };
 
   const handleLocalLogin = async (e: React.FormEvent) => {
@@ -59,7 +60,7 @@ function LoginForm() {
         return;
       }
 
-      window.location.href = '/';
+      window.location.href = safeNext(searchParams.get('next'));
     } catch {
       setErrorMessage('Error de conexión con el servidor');
       setIsLoading(false);
@@ -122,7 +123,7 @@ function LoginForm() {
 
           <div className="relative flex items-center justify-center py-1">
             <div className="border-t border-slate-200 dark:border-slate-800 w-full" />
-            <span className="bg-white dark:bg-slate-900 px-2 text-[10px] text-slate-400 uppercase font-mono tracking-wider">
+            <span className="bg-white dark:bg-slate-900 px-2 text-[10px] text-ink-3 uppercase font-mono tracking-wider">
               o acceso con correo
             </span>
           </div>
@@ -135,12 +136,13 @@ function LoginForm() {
               </div>
             )}
             <div>
-              <label className="block text-slate-700 dark:text-slate-300 font-medium mb-1">
+              <label htmlFor="login-email" className="block text-slate-700 dark:text-slate-300 font-medium mb-1">
                 Correo Electrónico
               </label>
               <div className="relative">
                 <Mail className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
                 <input
+                  id="login-email"
                   type="email"
                   required
                   value={email}
@@ -152,12 +154,13 @@ function LoginForm() {
             </div>
 
             <div>
-              <label className="block text-slate-700 dark:text-slate-300 font-medium mb-1">
+              <label htmlFor="login-password" className="block text-slate-700 dark:text-slate-300 font-medium mb-1">
                 Contraseña
               </label>
               <div className="relative">
                 <Lock className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
                 <input
+                  id="login-password"
                   type="password"
                   required
                   value={password}
@@ -180,7 +183,7 @@ function LoginForm() {
         </div>
 
         {/* Footer de Seguridad */}
-        <div className="flex items-center justify-center gap-1.5 text-[11px] text-slate-400 font-mono">
+        <div className="flex items-center justify-center gap-1.5 text-[11px] text-ink-3 font-mono">
           <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" />
           <span>Zero Trust · Acceso Exclusivo Autorizado</span>
         </div>

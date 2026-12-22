@@ -92,6 +92,8 @@ flowchart TD
   - Tipografía: `Manrope` para controles, modales y textos; `JetBrains Mono` con soporte `tabular-nums` para métricas KPI y marcas de tiempo.
 - **Librería de Gráficos**: Recharts embebido con paletas monocromáticas y de contraste Cobalto, garantizando renderizado vectorial SVG responsive sin caídas de framerate.
 
+Las rutas persistentes privadas de tablas y dashboards comparten el shell; la publicación usa rutas de solo lectura con autorización por token y proyección en el servidor. Consulta [Rutas y vistas guardadas](fase_2_3_rutas_y_vistas.md) y [Enlaces públicos](enlaces_publicos.md). La [PWA](pwa_accesibilidad.md) se adapta a iPhone/iPad y limita el almacenamiento offline a recursos estáticos.
+
 ### 3.2. Motor de Base de Datos y Persistencia Local
 - **Motor**: PostgreSQL 16 sobre Alpine Linux, administrado mediante **Drizzle ORM**.
 - **Esquema Híbrido**:

@@ -18,8 +18,9 @@ vi.mock('@/db', async (importOriginal) => {
   };
 });
 vi.mock('@/lib/auth/database-access', () => ({
+  isUuid: () => true, hasRole: () => true,
   authorizeTable: vi.fn(async (req, tableId) => req.headers.has('authorization') ? {
-    authenticated: true, tableId,
+    authenticated: true, tableId, role: 'editor', actor: { actorType: 'api_token' },
   } : { authenticated: false, response: new Response(null, { status: 401 }) }),
 }));
 
@@ -64,7 +65,7 @@ describe('vistas guardadas de grilla', () => {
     expect(created.status).toBe(201);
     const { id } = await created.json();
     const afterReload = await GET(request('GET'), { params });
-    expect(await afterReload.json()).toEqual([{ id, ...view }]);
+    expect(await afterReload.json()).toMatchObject([{ id, ...view, scope: 'shared', isDefault: true }]);
 
     const edited = { ...view, config: { ...view.config, hiddenFieldIds: ['borrador', 'fecha'] } };
     const crossTable = await PATCH(request('PATCH', edited), {
@@ -74,7 +75,7 @@ describe('vistas guardadas de grilla', () => {
     expect((await PATCH(request('PATCH', edited), {
       params: Promise.resolve({ tableId, viewId: id }),
     })).status).toBe(200);
-    expect(await (await GET(request('GET'), { params })).json()).toEqual([{ id, ...edited }]);
+    expect(await (await GET(request('GET'), { params })).json()).toMatchObject([{ id, ...edited }]);
   });
 
   it('rechaza entradas mal formadas y exige autorización', async () => {

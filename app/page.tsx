@@ -1,14 +1,20 @@
 'use client';
 
+import { dashboardPath, dashboardTab, navigate } from '@/lib/navigation';
+import { gridPath, readFilters, fitsLink } from '@/lib/grid-navigation';
+import { mobileGesture } from '@/lib/mobile-gestures';
+import { MobileRecords, RecordField } from '@/components/grid/mobile-records';
+import { QuickNavigation } from '@/components/grid/quick-navigation';
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { DataGrid, ColumnDef, RowData } from '@/components/grid/data-grid';
 import { CalendarView } from '@/components/calendar/calendar-view';
 import { FilterPopover, FilterCondition } from '@/components/grid/filter-popover';
 import { SortPopover, SortCondition } from '@/components/grid/sort-popover';
 import { FieldsPopover } from '@/components/grid/fields-popover';
-import { SavedGridViewControls } from '@/components/grid/saved-grid-view-controls';
+import { ViewActions } from '@/components/grid/view-actions';
 import { useSavedGridViews } from '@/components/grid/use-saved-grid-views';
-import type { SavedGridView } from '@/lib/grid-view-config';
+import { mapViewFields, queryGrid } from '@/lib/grid-query';
+import { emptyConfig, type GridViewConfig, type SavedGridView } from '@/lib/grid-view-config';
 import { BaseSettingsModal, BaseMetadata } from '@/components/modals/base-settings-modal';
 import { ApiTokensModal } from '@/components/modals/api-tokens-modal';
 import { NewTableModal } from '@/components/modals/new-table-modal';
@@ -37,7 +43,7 @@ import { WorkspaceMembersModal } from '@/components/modals/workspace-members-mod
 import { 
   Database, Table as TableIcon, LayoutGrid, Kanban as KanbanIcon, 
   Calendar as CalendarIcon, FileText, Search, Download, Plus, Filter, ArrowUpDown, X, 
-  Clock, Trash2, RotateCcw, RefreshCw, CheckCircle2, AlertCircle, Eye, Rss, Copy, Check,
+  Trash2, RotateCcw, RefreshCw, CheckCircle2, AlertCircle, Eye, Rss, Copy, Check,
   Ship, Package, ShoppingCart, Briefcase, BarChart2, Globe, Settings,
   ChevronDown, Folder, Palette, LayoutDashboard,
   Webhook, History, Layers, MoreHorizontal, MessageSquare
@@ -45,7 +51,7 @@ import {
 import { Badge } from '@/components/ui/badge';
 import { ProgressBar } from '@/components/ui/progress-bar';
 import { Rating } from '@/components/ui/rating';
-import { formatCurrency, formatDate } from '@/lib/formatters';
+import { formatCurrency, formatDate, formatNumber } from '@/lib/formatters';
 
 const DEFAULT_COLUMNS: ColumnDef[] = [
   { id: 'Código Contenedor', name: 'Código Contenedor', type: 'text', width: 170, isPrimary: true },
@@ -86,21 +92,99 @@ export default function HomePage() {
   const [columns, setColumns] = useState<ColumnDef[]>(DEFAULT_COLUMNS);
   const [rows, setRows] = useState<RowData[]>([]);
   const [isLoading, setIsLoading] = useState(true);
-  const [activeView, setActiveView] = useState<'grid' | 'kanban' | 'calendar' | 'form' | 'gallery' | 'timeline'>('grid');
+  const [loadError, setLoadError] = useState(false);
+  const [activeView, setActiveView] = useState<SavedGridView['type']>('grid');
   const [activeCustomViewName, setActiveCustomViewName] = useState<string>('Todos los Servicios');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedRecord, setSelectedRecord] = useState<RowData | null>(null);
+  const recordId = selectedRecord?.id;
+  useEffect(() => {
+    if (!recordId) return;
+    const previous = document.activeElement as HTMLElement | null;
+    const closeButton = document.querySelector<HTMLElement>('[aria-label="Cerrar registro"]');
+    closeButton?.focus();
+    function close(event: KeyboardEvent) {
+      if (event.key === 'Escape' && !document.querySelector('dialog[open]')) setSelectedRecord(null);
+    }
+    window.addEventListener('keydown', close);
+    return () => {
+      window.removeEventListener('keydown', close);
+      if (previous?.isConnected) previous.focus();
+    };
+  }, [recordId]);
   const [syncStatus, setSyncStatus] = useState<'saved' | 'saving' | 'error'>('saved');
   const [showTrashModal, setShowTrashModal] = useState(false);
   const [trashItems, setTrashItems] = useState<any[]>([]);
 
   // Filtros, Ordenamientos y Visibilidad de Campos
+  const toolbar = React.useRef<HTMLDivElement>(null);
+  const [panel, setPanel] = useState<string | null>(null);
+  const toggle = (name: string) => setPanel(current => current === name ? null : name);
+  useEffect(() => {
+    const closeOutside = (e: PointerEvent) => {
+      if (!toolbar.current?.contains(e.target as Node)) setPanel(null);
+    };
+    const escape = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !document.querySelector('dialog[open]')) setPanel(null);
+    };
+    document.addEventListener('pointerdown', closeOutside);
+    document.addEventListener('keydown', escape);
+    return () => {
+      document.removeEventListener('pointerdown', closeOutside);
+      document.removeEventListener('keydown', escape);
+    };
+  }, []);
+  useEffect(() => {
+    if (!panel) return;
+    const trigger = toolbar.current?.querySelector<HTMLElement>('[aria-expanded="true"]');
+    const popup = toolbar.current?.querySelector<HTMLElement>('[data-toolbar-popover]');
+    if (!trigger || !popup) return;
+    const focusable = () => Array.from(popup!.querySelectorAll<HTMLElement>(
+      'button:not(:disabled), input:not(:disabled), select:not(:disabled), a[href], textarea:not(:disabled)'
+    )).filter(element => element.getClientRects().length > 0);
+    focusable()[0]?.focus();
+    function keyboard(event: KeyboardEvent) {
+      if (event.key === 'Escape' && !document.querySelector('dialog[open]')) trigger?.focus();
+      if (event.key !== 'Tab' || !popup?.contains(document.activeElement)) return;
+      const controls = focusable();
+      const first = controls[0];
+      const last = controls[controls.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last?.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first?.focus();
+      }
+    }
+    document.addEventListener('keydown', keyboard);
+    return () => {
+      document.removeEventListener('keydown', keyboard);
+      if (document.activeElement === document.body) trigger.focus();
+    };
+  }, [panel]);
+  useEffect(() => {
+    function shortcuts(event: KeyboardEvent) {
+      if (!toolbar.current || event.altKey || event.ctrlKey || event.metaKey ||
+          (event.target as HTMLElement)?.closest('input, textarea, select, [contenteditable="true"]') ||
+          document.querySelector('dialog[open]')) return;
+      if (event.key === '/') {
+        event.preventDefault();
+        toolbar.current.querySelector<HTMLElement>('[aria-label="Buscar registros"]')?.focus();
+      } else if (event.key.toLowerCase() === 'f') {
+        event.preventDefault();
+        setPanel(current => current === 'Filter' ? null : 'Filter');
+      } else if (event.shiftKey && event.key === 'Enter') {
+        event.preventDefault();
+        toolbar.current.querySelector<HTMLElement>('[data-new-record]')?.click();
+      }
+    }
+    window.addEventListener('keydown', shortcuts);
+    return () => window.removeEventListener('keydown', shortcuts);
+  }, []);
   const [filters, setFilters] = useState<FilterCondition[]>([]);
-  const [showFilterPopover, setShowFilterPopover] = useState(false);
   const [sorts, setSorts] = useState<SortCondition[]>([]);
-  const [showSortPopover, setShowSortPopover] = useState(false);
   const [hiddenFieldIds, setHiddenFieldIds] = useState<string[]>([]);
-  const [showFieldsPopover, setShowFieldsPopover] = useState(false);
   const [showIcalModal, setShowIcalModal] = useState(false);
   const [conditionalFormatting, setConditionalFormatting] = useState(true);
   const [copiedIcal, setCopiedIcal] = useState(false);
@@ -109,10 +193,6 @@ export default function HomePage() {
   const [rowHeight, setRowHeight] = useState<'compact' | 'medium' | 'tall'>('medium');
   const [zebraStriping, setZebraStriping] = useState<boolean>(false);
   const [groupByColumnId, setGroupByColumnId] = useState<string | null>(null);
-  const [showGroupPopover, setShowGroupPopover] = useState(false);
-  const [showColorPopover, setShowColorPopover] = useState(false);
-  const [showRowHeightPopover, setShowRowHeightPopover] = useState(false);
-  const [showViewPickerPopover, setShowViewPickerPopover] = useState(false);
   const [viewSearch, setViewSearch] = useState('');
 
   // Estados de Comentarios Contextuales (Issue #28)
@@ -203,9 +283,31 @@ export default function HomePage() {
   const [inspectingKpiCode, setInspectingKpiCode] = useState<string | null>(null);
 
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
+  const [isPhone, setIsPhone] = useState(false);
+  const touchOrigin = React.useRef<{ x: number; y: number } | null>(null);
+  const startGesture = (event: React.TouchEvent<HTMLElement>, surface: 'records' | 'detail') => {
+    touchOrigin.current = null;
+    if (!isPhone || event.touches.length !== 1 ||
+        (event.target as HTMLElement).closest('input, textarea, select') ||
+        (surface === 'records' && event.currentTarget.scrollTop > 0)) return;
+    touchOrigin.current = { x: event.touches[0].clientX, y: event.touches[0].clientY };
+  };
+  const endGesture = (event: React.TouchEvent<HTMLElement>, surface: 'records' | 'detail') => {
+    const start = touchOrigin.current;
+    touchOrigin.current = null;
+    if (!start || event.changedTouches.length !== 1) return null;
+    return mobileGesture(start, { x: event.changedTouches[0].clientX, y: event.changedTouches[0].clientY }, surface);
+  };
+  useEffect(() => {
+    const query = window.matchMedia('(max-width: 767px)');
+    const update = () => setIsPhone(query.matches);
+    update();
+    query.addEventListener('change', update);
+    return () => query.removeEventListener('change', update);
+  }, []);
   // Móvil (<768px): el sidebar arranca colapsado para no ocupar el 65% de la pantalla
   useEffect(() => {
-    if (typeof window !== 'undefined' && window.matchMedia('(max-width: 767px)').matches) {
+    if (typeof window !== 'undefined' && window.matchMedia('(max-width: 1023px)').matches) {
       setIsSidebarOpen(false);
     }
   }, []);
@@ -220,14 +322,53 @@ export default function HomePage() {
   // Tablas dinámicas y tabla activa
   const [currentBaseId, setCurrentBaseId] = useState<string>('282');
   const [currentTableId, setCurrentTableId] = useState<string>('865');
-  const applySavedView = useCallback((view: SavedGridView | null) => {
-    setActiveView('grid');
+  const [tableAccess, setTableAccess] = useState<{ id: string; role: string | null; canPublish: boolean }>();
+  const tableRole = tableAccess?.id === currentTableId ? tableAccess.role : null;
+  const canManage = tableRole === 'admin' || tableRole === 'owner';
+  const canEdit = canManage || tableRole === 'editor';
+  const [editingColumn, setEditingColumn] = useState<ColumnDef>();
+  const [conversion, setConversion] = useState<{ tableId: string; snapshotId: string }>();
+  useEffect(() => {
+    if (!conversion) return;
+    const timer = setTimeout(() => setConversion(undefined), 30000);
+    return () => clearTimeout(timer);
+  }, [conversion]);
+
+  const [loadedTable, setLoadedTable] = useState('');
+  const [filterOp, setFilterOp] = useState<'and' | 'or'>('and');
+  const [fieldOrder, setFieldOrder] = useState<string[]>([]);
+  const [fieldWidths, setFieldWidths] = useState<Record<string, number>>({});
+  const [kanban, setKanban] = useState(emptyConfig.kanban);
+  const [calendar, setCalendar] = useState(emptyConfig.calendar);
+  const applySavedView = useCallback((view: SavedGridView | null, { type, config }: Pick<SavedGridView, 'type' | 'config'>) => {
+    setActiveView(type);
     setActiveCustomViewName(view?.name ?? 'Todos los Servicios');
-    setFilters(view?.config.filters ?? []);
-    setSorts(view?.config.sorts ?? []);
-    setHiddenFieldIds(view?.config.hiddenFieldIds ?? []);
+    setFilterOp(config.filters.op);
+    setFilters(config.filters.conditions);
+    setSorts(config.sorts);
+    setHiddenFieldIds(config.hiddenFieldIds);
+    setFieldOrder(config.fieldOrder);
+    setFieldWidths(config.fieldWidths);
+    setGroupByColumnId(config.groupByFieldId);
+    setRowHeight(config.rowHeight);
+    setZebraStriping(config.zebra);
+    setConditionalFormatting(config.conditionalFormatting.length > 0);
+    setSearchQuery(config.search ?? '');
+    setKanban(config.kanban);
+    setCalendar(config.calendar);
   }, []);
-  const savedGrid = useSavedGridViews(currentTableId, applySavedView);
+  const config: GridViewConfig = {
+    ...emptyConfig, filters: { op: filterOp, conditions: filters }, sorts, hiddenFieldIds,
+    fieldOrder, fieldWidths, groupByFieldId: groupByColumnId, rowHeight, zebra: zebraStriping,
+    conditionalFormatting: conditionalFormatting ? ['default'] : [], search: searchQuery || null, kanban, calendar,
+  };
+  const savedGrid = useSavedGridViews(loadedTable === currentTableId ? currentTableId : '', columns,
+    { config, type: activeView }, viewMode === 'database' && activeCustomViewName !== 'Operaciones & Recursos', applySavedView);
+  useEffect(() => {
+    toolbar.current?.querySelector('nav [aria-current]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [savedGrid.selected?.id]);
+  const stackField = kanban.stackFieldId ?? columns.find(c => c.type === 'select')?.id;
+  const dateField = calendar.dateFieldId ?? columns.find(c => c.type === 'date')?.id;
   const [tablesList, setTablesList] = useState<Array<{
     id: string;
     legacyId?: number | null;
@@ -239,8 +380,10 @@ export default function HomePage() {
   }>>([]);
 
   // Cargar metadatos de tabla y usuario al iniciar
+  const metadataRequest = React.useRef(0);
   const loadMetadata = useCallback(async (targetId: string = currentTableId) => {
     try {
+      const request = ++metadataRequest.current;
       const [tableRes, userRes] = await Promise.all([
         fetch(`/api/database/tables/${targetId}`),
         fetch('/api/v1/auth/me'),
@@ -248,6 +391,9 @@ export default function HomePage() {
 
       if (tableRes.ok) {
         const json = await tableRes.json();
+        if (request !== metadataRequest.current) return;
+        if (json.base?.id) setCurrentBaseId(json.base.id);
+        if (json.name) setOpenTabs(tabs => tabs.map(tab => tab.id === `table-${targetId}` ? { ...tab, title: json.name } : tab));
         setMetadata((prev) => ({
           ...prev,
           baseName: json.base?.name || prev.baseName,
@@ -294,24 +440,36 @@ export default function HomePage() {
   }, []);
 
   // Columnas visibles según selección del usuario
-  const visibleColumns = useMemo(() => {
-    return columns.filter((c) => !hiddenFieldIds.includes(c.id));
-  }, [columns, hiddenFieldIds]);
+  const orderedColumns = useMemo(() => {
+    const order = new Map(fieldOrder.map((id, index) => [id, index]));
+    return columns.map(c => Object.hasOwn(fieldWidths, c.id) ? { ...c, width: fieldWidths[c.id] } : c)
+      .sort((a, b) => (order.get(a.id) ?? order.size) - (order.get(b.id) ?? order.size));
+  }, [columns, fieldOrder, fieldWidths]);
+  const visibleColumns = useMemo(() => orderedColumns.filter(c => !hiddenFieldIds.includes(c.id)),
+    [orderedColumns, hiddenFieldIds]);
 
   // 1. Cargar datos reales y columnas dinámicas desde la API local
+  const dataRequest = React.useRef(0);
   const loadData = useCallback(async (targetId: string = currentTableId) => {
+    const request = ++dataRequest.current;
     try {
       setIsLoading(true);
+      setLoadError(false);
 
       // Cargar campos dinámicos
       let currentCols: ColumnDef[] = DEFAULT_COLUMNS;
       try {
         const fieldsRes = await fetch(`/api/database/fields/table/${targetId}`);
+        if (request !== dataRequest.current) return;
+        setTableAccess({ id: targetId, role: fieldsRes.ok ? fieldsRes.headers.get('X-Workspace-Role') : null,
+          canPublish: fieldsRes.ok && fieldsRes.headers.get('X-Can-Publish') === 'true' });
         if (fieldsRes.ok) {
           const fData = await fieldsRes.json();
-          if (Array.isArray(fData) && fData.length > 0) {
+          if (request !== dataRequest.current) return;
+          if (Array.isArray(fData)) {
             currentCols = fData.map((f: any) => ({
               id: f.name,
+              fieldId: f.id,
               name: f.name,
               type: f.type,
               width: f.width || 170,
@@ -332,6 +490,7 @@ export default function HomePage() {
       const res = await fetch(`/api/database/rows/table/${targetId}?user_field_names=true`);
       if (res.ok) {
         const json = await res.json();
+        if (request !== dataRequest.current) return;
         const mappedRows: RowData[] = (json.results || []).map((r: any) => {
           const rowData: Record<string, any> = {};
           currentCols.forEach((col) => {
@@ -347,11 +506,17 @@ export default function HomePage() {
           };
         });
         setRows(mappedRows);
+      } else if (request === dataRequest.current) {
+        setLoadError(true);
       }
     } catch (e) {
+      if (request === dataRequest.current) setLoadError(true);
       console.error('Error al cargar datos:', e);
     } finally {
-      setIsLoading(false);
+      if (request === dataRequest.current) {
+        setIsLoading(false);
+        setLoadedTable(targetId);
+      }
     }
   }, [currentTableId]);
 
@@ -360,7 +525,7 @@ export default function HomePage() {
     try {
       const res = await fetch('/api/database/workspaces');
       if (res.status === 401) {
-        window.location.href = '/login';
+        window.location.href = '/login?next=' + encodeURIComponent(location.pathname + location.search);
         return;
       }
       if (res.ok) {
@@ -389,7 +554,6 @@ export default function HomePage() {
         if (tList.length > 0) {
           const firstTbl = tList[0];
           const tableIdentifier = firstTbl.legacyId ? String(firstTbl.legacyId) : firstTbl.id;
-          setCurrentTableId(tableIdentifier);
           await openTableTab(tableIdentifier, firstTbl.name);
           return;
         } else {
@@ -440,13 +604,16 @@ export default function HomePage() {
   };
 
   // Cambiar entre tablas
-  const handleSwitchTable = async (tableIdentifier: string) => {
+  const handleSwitchTable = useCallback((tableIdentifier: string) => {
+    if (tableIdentifier === currentTableId) return;
+    setLoadedTable('');
+    setPanel(null);
     setCurrentTableId(tableIdentifier);
-    await Promise.all([
-      loadMetadata(tableIdentifier),
-      loadData(tableIdentifier),
-    ]);
-  };
+    setRows([]);
+    setSearchQuery('');
+    setSelectedRecord(null);
+    setNotice('');
+  }, [currentTableId]);
 
   // Selección y Conmutación de Pestañas (Issue #33)
   const handleSelectTab = useCallback(async (tabId: string) => {
@@ -459,7 +626,7 @@ export default function HomePage() {
     } else if (targetTab.type === 'table') {
       const targetTableId = targetTab.params?.tableId;
       if (targetTableId && targetTableId !== currentTableId) {
-        await handleSwitchTable(targetTableId);
+        handleSwitchTable(targetTableId);
       }
       setViewMode('database');
     } else if (targetTab.type === 'dashboard') {
@@ -477,7 +644,7 @@ export default function HomePage() {
       }
       setViewMode('catalog');
     }
-  }, [openTabs, currentTableId]);
+  }, [openTabs, currentTableId, handleSwitchTable]);
 
   // Abrir tabla en pestaña
   const openTableTab = useCallback(async (tableIdentifier: string, nameHint?: string) => {
@@ -505,14 +672,14 @@ export default function HomePage() {
     });
 
     setActiveTabId(tabId);
-    await handleSwitchTable(tableIdentifier);
+    handleSwitchTable(tableIdentifier);
     setViewMode('database');
-  }, [tablesList, metadata.tableName]);
+  }, [tablesList, metadata.tableName, handleSwitchTable]);
 
   // Abrir dashboard en pestaña
   const openDashboardTab = useCallback(async (dashboardId?: string, codeHint?: string, nameHint?: string) => {
     let store = useDashboardStore.getState();
-    if (!store.dashboards || store.dashboards.length === 0) {
+    if (!dashboardId && !store.dashboards.length) {
       await store.fetchDashboardsAndFolders();
       store = useDashboardStore.getState();
     }
@@ -521,12 +688,12 @@ export default function HomePage() {
     let foundDash = store.dashboards?.find(d => d.id === targetId || d.code === targetId);
 
     // Si no se encuentra el dashboard solicitado o no se pasó ID, seleccionar el primer dashboard disponible
-    if (!foundDash && store.dashboards && store.dashboards.length > 0) {
+    if (!targetId && !foundDash && store.dashboards && store.dashboards.length > 0) {
       foundDash = store.dashboards[0];
       targetId = foundDash.id || foundDash.code;
     }
 
-    const effectiveId = targetId || 'D002';
+    const effectiveId = foundDash?.id || targetId || 'D002';
     const tabId = `dashboard-${effectiveId}`;
     const title = nameHint || foundDash?.name || `Dashboard ${effectiveId}`;
     const code = codeHint || foundDash?.code || 'D';
@@ -550,48 +717,112 @@ export default function HomePage() {
     });
 
     setActiveTabId(tabId);
-    await useDashboardStore.getState().selectDashboard(effectiveId);
     setViewMode('analytics');
+    await useDashboardStore.getState().selectDashboard(effectiveId);
   }, []);
 
-  // Enlace directo (deep link): /?dashboard=D003&tab=1  (tab = número o parte del nombre de la pestaña).
-  // Se guarda en sessionStorage para sobrevivir al login con Google (que vuelve a «/»).
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-    let target: { dash: string; tab: string | null } | null = null;
-    try {
-      const q = new URLSearchParams(window.location.search);
-      const d = q.get('dashboard');
-      if (d) {
-        target = { dash: d, tab: q.get('tab') };
-        sessionStorage.setItem('ft_deeplink', JSON.stringify(target));
-      } else {
-        const saved = sessionStorage.getItem('ft_deeplink');
-        if (saved) target = JSON.parse(saved);
-      }
-    } catch { /* sin sessionStorage: se usa solo la URL */ }
-    if (!target) return;
-    const { dash, tab } = target;
-    (async () => {
-      let store = useDashboardStore.getState();
-      if (!store.dashboards || store.dashboards.length === 0) {
-        await store.fetchDashboardsAndFolders();
-        store = useDashboardStore.getState();
-      }
-      const found = store.dashboards?.find((x: any) => x.code === dash || x.id === dash);
-      if (!found) return; // sin sesión o dashboard inexistente: conserva el enlace guardado
-      await openDashboardTab(found.id, found.code, found.name);
-      const active = useDashboardStore.getState().activeDashboard;
-      if (tab && active?.tabs?.length) {
-        const idx = /^\d+$/.test(tab) ? Number(tab) - 1 : -1;
-        const t = idx >= 0 ? active.tabs[idx] : active.tabs.find((x: any) => x.name.toLowerCase().includes(tab.toLowerCase()));
-        if (t) useDashboardStore.getState().setActiveTab(t.id);
-      }
-      try { sessionStorage.removeItem('ft_deeplink'); } catch { /* noop */ }
-    })();
-  }, [openDashboardTab]);
+  const [pendingPath, setPendingPath] = useState<string | null>(null);
+  const [notice, setNotice] = useState('');
+  const dashboardLoading = useDashboardStore(s => s.isLoading);
+  const dashboard = useDashboardStore(s => s.activeDashboard);
+  const dashboardTabId = useDashboardStore(s => s.activeTabId);
+  const [initialized, setInitialized] = useState(false);
+  const restoring = React.useRef(false);
+  // El store puede notificar cambios antes de que React aplique pendingPath al volver atrás.
+  const restoringDashboard = React.useRef(false);
+  const restore = React.useRef(() => {});
+  restore.current = () => {
+    restoring.current = true;
+    const path = location.pathname + location.search;
+    const parts = location.pathname.split('/');
+    restoringDashboard.current = parts[1] === 'd';
+    setPanel(null);
+    setNotice('');
+    setSelectedRecord(null);
+    if (parts[1] === 't') {
+      setPendingPath(path);
+      void openTableTab(parts[2]);
+    } else if (parts[1] === 'd') {
+      setPendingPath(path);
+      void openDashboardTab(parts[2]).then(() => {
+        if (location.pathname + location.search !== path) return;
+        const store = useDashboardStore.getState();
+        const tab = dashboardTab(store.activeDashboard?.tabs ?? [], new URLSearchParams(location.search).get('tab'));
+        if (tab) store.setActiveTab(tab.id);
+        restoringDashboard.current = false;
+        setPendingPath(null);
+      });
+    } else {
+      setPendingPath(null);
+      setViewMode('workspaces');
+      setActiveTabId('workspaces');
+    }
+  };
 
-  // Abrir catálogo en pestaña
+  useEffect(() => {
+    const read = () => restore.current();
+    read();
+    setInitialized(true);
+    window.addEventListener('popstate', read);
+    return () => window.removeEventListener('popstate', read);
+  }, []);
+
+  const showOperations = useCallback(() => {
+    setActiveView('grid');
+    setActiveCustomViewName('Operaciones & Recursos');
+    const visible = ['Servicio', 'Host', 'Criticidad', 'Watchdog WF009', 'Recursos (RAM/CPU)', 'Estado', 'URL / Acceso'];
+    setHiddenFieldIds(columns.filter(c => !visible.includes(c.name)).map(c => c.id));
+  }, [columns]);
+
+  // Una entrada del historial se aplica después de recibir tanto vistas como filas.
+  useEffect(() => {
+    if (!pendingPath?.startsWith('/t/') || !savedGrid.loaded || isLoading || loadedTable !== currentTableId) return;
+    const url = new URL(pendingPath, location.origin);
+    const [, , table, , id] = url.pathname.split('/');
+    if (table !== currentTableId) {
+      setPendingPath(null);
+      return;
+    }
+    const builtIn = ['grid', 'operations', 'calendar', 'kanban', 'form'].includes(id);
+    const view = savedGrid.views.find(v => v.id === id);
+    const fallback = savedGrid.views.find(v => v.isDefault);
+    savedGrid.select(view ?? (builtIn ? null : fallback ?? null));
+    if (id === 'grid') setActiveView('grid');
+    else if (id === 'operations') showOperations();
+    else if (id === 'calendar' || id === 'kanban' || id === 'form') setActiveView(id);
+    else if (!view && id && !builtIn) setNotice('Vista no disponible. Se abrió la vista predeterminada.');
+    const override = readFilters(url.searchParams.get('f'));
+    if (override === null) setNotice('Se ignoraron los filtros inválidos o de más de 2 KB.');
+    else if (override) {
+      const group = mapViewFields({ ...emptyConfig, filters: override }, columns).filters;
+      setFilterOp(group.op);
+      setFilters(group.conditions);
+    }
+    if (url.searchParams.has('q')) setSearchQuery(url.searchParams.get('q') ?? '');
+    const rowId = url.searchParams.get('r');
+    setSelectedRecord(rows.find(r => String(r.id) === rowId) ?? null);
+    setPendingPath(null);
+  }, [pendingPath, savedGrid, isLoading, loadedTable, currentTableId, rows, showOperations, columns]);
+
+  useEffect(() => {
+    if (restoringDashboard.current || pendingPath || !initialized) return;
+    const replace = restoring.current;
+    if (viewMode === 'analytics' || user.role === 'shared') {
+      if (!dashboard || dashboardLoading) return;
+      const index = dashboard.tabs?.findIndex((t: { id: string }) => t.id === dashboardTabId) ?? -1;
+      navigate(dashboardPath(dashboard.id, Math.max(1, index + 1)), replace);
+    } else if (viewMode === 'database') {
+      if (!savedGrid.loaded) return;
+      const view = savedGrid.selected?.id ?? (activeView === 'grid' && activeCustomViewName === 'Operaciones & Recursos' ? 'operations' : activeView);
+      const path = gridPath(currentTableId, view, selectedRecord?.id, searchQuery, config.filters, savedGrid.selected?.config.filters,
+        savedGrid.selected?.config.search ?? '');
+      const sameRecord = new URLSearchParams(location.search).get('r') === (selectedRecord?.id ?? null);
+      navigate(path, replace || (location.pathname === path.split('?')[0] && sameRecord));
+    } else navigate('/', replace);
+    restoring.current = false;
+  }, [initialized, pendingPath, viewMode, user.role, dashboardLoading, dashboard, dashboardTabId, savedGrid, currentTableId,
+    activeCustomViewName, activeView, selectedRecord, searchQuery, config.filters]);
+
   const openCatalogTab = useCallback((base: any, defaultTab: 'indicators' | 'charts' | 'tables' | 'dashboards' = 'indicators') => {
     const tabId = `catalog-${base.id || base.name}`;
     const title = `📁 ${base.name}`;
@@ -659,7 +890,7 @@ export default function HomePage() {
 
     const created = await res.json();
     await loadTablesList();
-    await handleSwitchTable(created.id);
+    handleSwitchTable(created.id);
   };
 
   // Crear nueva columna
@@ -683,6 +914,7 @@ export default function HomePage() {
     const created = await res.json();
     const newCol: ColumnDef = {
       id: created.name,
+      fieldId: created.id,
       name: created.name,
       type: created.type,
       width: created.width || 160,
@@ -721,6 +953,7 @@ export default function HomePage() {
 
   // 2. Manejo de actualización de celdas con guardado asíncrono
   const handleCellChange = async (rowId: string, colId: string, newValue: any) => {
+    if (!canEdit) return;
     // Optimistic UI update
     setRows((prev) =>
       prev.map((r) => {
@@ -737,6 +970,8 @@ export default function HomePage() {
         return r;
       })
     );
+
+    setSelectedRecord(prev => prev?.id === rowId ? { ...prev, data: { ...prev.data, [colId]: newValue } } : prev);
 
     // Guardado en segundo plano
     setSyncStatus('saving');
@@ -758,11 +993,14 @@ export default function HomePage() {
   };
 
   // 3. Añadir nueva fila
-  const handleAddRow = async () => {
+  const handleAddRow = async (open = false) => {
+    if (!canEdit) return;
     setSyncStatus('saving');
     const newPayload: Record<string, any> = {};
     columns.forEach((c) => {
-      if (c.isPrimary) {
+      if (c.type === 'number' && c.options?.format === 'percent') {
+        newPayload[c.id] = null;
+      } else if (c.isPrimary) {
         newPayload[c.id] = `${c.name.toUpperCase().slice(0, 4)}-${Math.floor(100000 + Math.random() * 900000)}`;
       } else if (c.type === 'currency' || c.type === 'number') {
         newPayload[c.id] = 1000;
@@ -799,6 +1037,7 @@ export default function HomePage() {
           content: '## Nuevo Registro\nRegistro inicializado con éxito.',
         };
         setRows((prev) => [newRow, ...prev]);
+        if (open) setSelectedRecord(newRow);
         setSyncStatus('saved');
       } else {
         setSyncStatus('error');
@@ -843,9 +1082,9 @@ export default function HomePage() {
 
   // 6. Exportar a CSV con BOM compatible con Excel es-CL
   const handleExportCSV = () => {
-    const headers = columns.map((c) => `"${c.name.replace(/"/g, '""')}"`).join(';');
-    const lines = rows.map((r) =>
-      columns
+    const headers = visibleColumns.map((c) => `"${c.name.replace(/"/g, '""')}"`).join(';');
+    const lines = processedRows.map((r) =>
+      visibleColumns
         .map((c) => {
           const val = r.data[c.id];
           if (val === null || val === undefined) return '""';
@@ -868,83 +1107,9 @@ export default function HomePage() {
     URL.revokeObjectURL(url);
   };
 
-  // Procesamiento reactivo: Búsqueda + Filtros Avanzados + Ordenamientos
-  const processedRows = useMemo(() => {
-    let result = [...rows];
-
-    // 1. Búsqueda por texto libre
-    if (searchQuery.trim()) {
-      const q = searchQuery.toLowerCase();
-      result = result.filter((r) =>
-        Object.values(r.data).some((val) =>
-          String(val ?? '').toLowerCase().includes(q)
-        )
-      );
-    }
-
-    // 2. Filtros avanzados
-    if (filters.length > 0) {
-      const choicesByField = new Map(columns.filter((column) => column.type === 'select').map((column) => [
-        column.id, (column.options?.options ?? []) as Array<{ id: string; value: string }>,
-      ]));
-      result = result.filter((row) => {
-        return filters.every((flt) => {
-          const val = row.data[flt.fieldId];
-          const strVal = String(val ?? '').toLowerCase();
-          const targetVal = flt.value.toLowerCase();
-          const optionLabel = choicesByField.get(flt.fieldId)
-            ?.find((choice) => choice.id === val)?.value.toLowerCase();
-          const labels = optionLabel === undefined ? [strVal] : [strVal, optionLabel];
-
-          switch (flt.operator) {
-            case 'equal':
-              return labels.includes(targetVal);
-            case 'not_equal':
-              return !labels.includes(targetVal);
-            case 'contains':
-              return labels.some((label) => label.includes(targetVal));
-            case 'not_contains':
-              return labels.every((label) => !label.includes(targetVal));
-            case 'greater':
-              return Number(val) > Number(flt.value);
-            case 'less':
-              return Number(val) < Number(flt.value);
-            case 'empty':
-              return val === null || val === undefined || val === '';
-            case 'not_empty':
-              return val !== null && val !== undefined && val !== '';
-            default:
-              return true;
-          }
-        });
-      });
-    }
-
-    // 3. Ordenamientos multinivel
-    if (sorts.length > 0) {
-      result.sort((a, b) => {
-        for (const st of sorts) {
-          const valA = a.data[st.fieldId];
-          const valB = b.data[st.fieldId];
-          if (valA === valB) continue;
-          if (valA === null || valA === undefined) return 1;
-          if (valB === null || valB === undefined) return -1;
-
-          const numA = Number(valA);
-          const numB = Number(valB);
-          const isNum = !isNaN(numA) && !isNaN(numB) && typeof valA !== 'boolean';
-
-          const diff = isNum ? numA - numB : String(valA).localeCompare(String(valB));
-          if (diff !== 0) {
-            return st.direction === 'asc' ? diff : -diff;
-          }
-        }
-        return 0;
-      });
-    }
-
-    return result;
-  }, [rows, searchQuery, filters, sorts, columns]);
+  const processedRows = useMemo(() =>
+    queryGrid(rows, columns, { op: filterOp, conditions: filters }, sorts, searchQuery),
+  [rows, columns, filterOp, filters, sorts, searchQuery]);
 
   const renderIcon = (iconName: string, className: string = 'w-3.5 h-3.5') => {
     switch (iconName) {
@@ -977,7 +1142,8 @@ export default function HomePage() {
   }
 
   return (
-    <div className="flex flex-col h-screen overflow-hidden bg-slate-50 dark:bg-slate-950">
+    <div className="app-shell flex flex-col overflow-hidden bg-slate-50 dark:bg-slate-950">
+      <QuickNavigation tables={tablesList} openTable={openTableTab} openDashboard={openDashboardTab} />
       {/* 0. Barra de Pestañas Global Multi-Documento (Issue #33) */}
       <DocumentTabBar
         tabs={openTabs}
@@ -1017,9 +1183,11 @@ export default function HomePage() {
             }
           }}
           onSelectTable={(tableId) => {
+            if (window.innerWidth < 1024) setIsSidebarOpen(false);
             openTableTab(tableId);
           }}
           onSelectDashboard={(dashId) => {
+            if (window.innerWidth < 1024) setIsSidebarOpen(false);
             openDashboardTab(dashId);
           }}
           onOpenCatalog={(base, defaultTab) => {
@@ -1075,7 +1243,7 @@ export default function HomePage() {
 
           {viewMode === 'analytics' && (
             <div className="flex-1 flex flex-col h-full overflow-hidden min-w-0 bg-slate-100 dark:bg-slate-900">
-              <header className="h-11 bg-white border-b border-slate-200 px-4 flex items-center justify-between shrink-0 shadow-xs">
+              <header className="min-h-11 bg-white border-b border-slate-200 px-3 flex flex-wrap items-center justify-between shrink-0 shadow-xs">
                 <div className="flex items-center gap-3">
                   <button
                     type="button"
@@ -1145,7 +1313,7 @@ export default function HomePage() {
           {viewMode === 'database' && (
             <div className="flex-1 flex flex-col h-full overflow-hidden min-w-0">
         {/* Top Bar / App Navigation */}
-        <header className="h-12 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex items-center justify-between px-4 shrink-0 shadow-sm">
+        <header className="hidden lg:flex h-12 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 items-center justify-between px-4 shrink-0 shadow-sm">
         <div className="flex items-center gap-3">
           {/* Logo y marca Yarken */}
           <div
@@ -1177,9 +1345,9 @@ export default function HomePage() {
 
             {/* Base & Categoría con Icono, Color y Tags */}
             <div
-              onClick={() => setShowBaseSettingsModal(true)}
+              onClick={canManage ? () => setShowBaseSettingsModal(true) : undefined}
               className="flex items-center gap-2 px-2 py-1 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer transition-colors group font-semibold text-slate-900 dark:text-white"
-              title="Clic para editar metadatos, categoría, color e icono de la base"
+              title={canManage ? 'Editar metadatos, categoría, color e icono de la base' : undefined}
             >
               <div className={`p-1 rounded ${getThemeColor(metadata.baseColor).badge} flex items-center justify-center`}>
                 {renderIcon(metadata.baseIcon, 'w-3.5 h-3.5')}
@@ -1204,27 +1372,29 @@ export default function HomePage() {
 
 
           {/* Indicador de Sincronización */}
+          <div role="status">
           {syncStatus === 'saving' && (
-            <div className="flex items-center gap-1.5 text-[11px] font-mono text-amber-600 bg-amber-50 px-2 py-0.5 rounded border border-amber-200">
+            <div className="flex items-center gap-1.5 text-[11px] font-mono text-warn bg-warn-tint px-2 py-0.5 rounded border border-warn">
               <RefreshCw className="w-3 h-3 animate-spin" />
               <span>Guardando en PG...</span>
             </div>
           )}
           {syncStatus === 'saved' && (
-            <div className="flex items-center gap-1.5 text-[11px] font-mono text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
+            <div className="flex items-center gap-1.5 text-[11px] font-mono text-ok bg-ok-tint px-2 py-0.5 rounded border border-ok">
               <CheckCircle2 className="w-3 h-3 text-emerald-500" />
               <span>Sincronizado</span>
             </div>
           )}
           {syncStatus === 'error' && (
-            <div className="flex items-center gap-1.5 text-[11px] font-mono text-red-600 bg-red-50 px-2 py-0.5 rounded border border-red-200">
+            <div className="flex items-center gap-1.5 text-[11px] font-mono text-error bg-error-tint px-2 py-0.5 rounded border border-error">
               <AlertCircle className="w-3 h-3 text-red-500" />
               <span>Error de red</span>
             </div>
           )}
 
+          </div>
           {/* Botón Papelera */}
-          <button
+          {canEdit && <button
             type="button"
             onClick={() => {
               loadTrash();
@@ -1234,12 +1404,13 @@ export default function HomePage() {
           >
             <Trash2 className="w-3.5 h-3.5 text-slate-500" />
             <span>Papelera</span>
-          </button>
+          </button>}
 
           {/* Menú de Usuario y Sesión (Print 1) */}
           <div className="relative">
             <button
               type="button"
+              aria-label="Menú de usuario"
               onClick={() => setShowWorkspaceUserMenu(!showWorkspaceUserMenu)}
               className="flex items-center gap-2 p-1 pl-2 rounded-full border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 transition-colors cursor-pointer"
             >
@@ -1259,8 +1430,20 @@ export default function HomePage() {
         </div>
       </header>
 
+      <div className="flex min-h-11 items-center gap-2 bg-surface px-3 lg:hidden">
+        <label className="min-w-0 flex-1">
+          <span className="sr-only">Tabla actual</span>
+          <select className="w-full min-h-11 truncate bg-surface font-bold text-ink" value={currentTableId}
+            onChange={e => handleSwitchTable(e.target.value)}>
+            {tablesList.map(tbl => <option key={tbl.id} value={String(tbl.legacyId ?? tbl.id)}>{tbl.name}</option>)}
+            {!tablesList.length && <option value={currentTableId}>{metadata.tableName}</option>}
+          </select>
+        </label>
+        <span className="text-xs text-ink-2" role="status">{syncStatus === 'saving' ? 'Guardando…' : syncStatus === 'error' ? 'Error de red' : 'Sincronizado'}</span>
+        <button aria-label="Menú de usuario" onClick={() => setShowWorkspaceUserMenu(true)}>{user.avatarInitials}</button>
+      </div>
       {/* Notion-style Tabs Bar */}
-      <div className="h-10 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex items-center px-4 gap-2 shrink-0 overflow-x-auto">
+      <div className="hidden lg:flex h-10 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 items-center px-4 gap-2 shrink-0 overflow-x-auto">
         {tablesList.length > 0 ? (
           tablesList.map((tbl) => {
             const tableIdentifier = tbl.legacyId ? String(tbl.legacyId) : tbl.id;
@@ -1293,7 +1476,7 @@ export default function HomePage() {
                   </div>
                 )}
 
-                {isActive && (
+                {isActive && canManage && (
                   <button
                     type="button"
                     onClick={(e) => {
@@ -1318,7 +1501,7 @@ export default function HomePage() {
             </div>
             <button
               type="button"
-              onClick={() => setShowBaseSettingsModal(true)}
+              onClick={canManage ? () => setShowBaseSettingsModal(true) : undefined}
               className="p-0.5 text-slate-400 hover:text-slate-700 ml-1 rounded hover:bg-slate-200 dark:hover:bg-slate-700"
             >
               <Settings className="w-3 h-3" />
@@ -1327,40 +1510,55 @@ export default function HomePage() {
         )}
 
         {/* Botón "+ Nueva Tabla" */}
-        <button
+        {canManage && <button
           type="button"
           onClick={() => setShowNewTableModal(true)}
           className="flex items-center gap-1 px-2.5 py-1 text-xs text-slate-500 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-950/40 rounded-lg transition-colors border border-dashed border-slate-300 dark:border-slate-700 shrink-0"
         >
           <Plus className="w-3.5 h-3.5" />
           <span>Nueva Tabla</span>
-        </button>
+        </button>}
       </div>
 
       {/* Views & Controls Header */}
-      <div className="relative z-30 py-2.5 px-4 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-wrap items-center justify-between gap-3 shrink-0 shadow-2xs">
+      <div ref={toolbar} className="table-toolbar relative z-30 min-w-0 py-2 px-3 border-b border-line bg-surface text-ink flex flex-col gap-2 shrink-0 shadow-2xs [&>div>div>button]:min-h-11 [&>div>button]:min-h-11">
         {/* View Switcher Dropdown (Print 1 & Issue #26/#27/#47) */}
         <div className="flex items-center gap-1.5">
-          <div className="relative z-40">
-            <button
-              type="button"
-              onClick={() => {
-                setViewSearch('');
-                setShowViewPickerPopover(!showViewPickerPopover);
-              }}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 font-semibold text-xs text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors shadow-2xs"
-            >
-              {activeView === 'grid' && <LayoutGrid className="w-3.5 h-3.5 text-blue-600" />}
-              {activeView === 'kanban' && <KanbanIcon className="w-3.5 h-3.5 text-blue-600" />}
-              {activeView === 'calendar' && <CalendarIcon className="w-3.5 h-3.5 text-blue-600" />}
-              {activeView === 'form' && <FileText className="w-3.5 h-3.5 text-blue-600" />}
-              <span className="capitalize">{activeView === 'grid' ? activeCustomViewName : activeView}</span>
-              <ChevronDown className="w-3 h-3 text-slate-400" />
-            </button>
+          <div className="relative z-40 min-w-0 md:flex-1">
+            <nav aria-label="Vistas guardadas" className="flex min-w-0 gap-1 overflow-x-auto">
+              {(savedGrid.selected ? savedGrid.views : [null, ...savedGrid.views]).map(view =>
+                view && view.id !== savedGrid.selected?.id ? (
+                  <button key={view.id} disabled={savedGrid.saving} onClick={() => { savedGrid.select(view); setPanel(null); }}
+                    className="hidden min-h-11 shrink-0 whitespace-nowrap rounded-lg px-3 text-xs hover:bg-surface-sunken md:block">
+                    {view.name}{view.scope === 'personal' && ' · Personal'}{view.isDefault && ' ★'}
+                  </button>
+                ) : (
+                  <button
+                    key={view?.id ?? 'base'}
+                    type="button"
+                    aria-current="page"
+                    aria-haspopup="dialog" aria-expanded={panel === 'ViewPicker'}
+                    disabled={savedGrid.saving}
+                    onClick={() => {
+                      setViewSearch('');
+                      toggle('ViewPicker');
+                    }}
+                    className="flex min-h-11 shrink-0 items-center gap-1.5 rounded-lg border border-accent bg-accent/5 px-3 text-xs font-semibold text-accent"
+                  >
+                    {activeView === 'grid' && <LayoutGrid className="w-3.5 h-3.5 text-blue-600" />}
+                    {activeView === 'kanban' && <KanbanIcon className="w-3.5 h-3.5 text-blue-600" />}
+                    {activeView === 'calendar' && <CalendarIcon className="w-3.5 h-3.5 text-blue-600" />}
+                    {activeView === 'form' && <FileText className="w-3.5 h-3.5 text-blue-600" />}
+                    <span className="max-w-16 md:max-w-64 truncate">{savedGrid.selected?.name ?? (activeView === 'grid' ? activeCustomViewName : { form: 'Formulario', calendar: 'Calendario', kanban: 'Kanban' }[activeView])}</span>
+                    <ChevronDown className="w-3 h-3 text-slate-400" />
+                  </button>
+                )
+              )}
+            </nav>
 
-            {showViewPickerPopover && (
+            {panel === 'ViewPicker' && (
               <div
-                className="absolute left-0 top-full mt-1.5 w-64 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl py-2 z-50 text-xs backdrop-none"
+                data-toolbar-popover role="dialog" aria-label="Vistas guardadas" className="absolute left-0 top-full mt-1.5 max-h-[60vh] overflow-y-auto w-64 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl py-2 z-50 text-xs backdrop-none"
                 onClick={(e) => e.stopPropagation()}
               >
                 <div className="px-3 pb-2">
@@ -1378,7 +1576,7 @@ export default function HomePage() {
                 </div>
 
                 <div className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                  Vistas Guardadas
+                  Vistas guardadas
                 </div>
 
                 {savedGrid.views.filter((view) => view.name.toLowerCase().includes(viewSearch.trim().toLowerCase())).map((view) => (
@@ -1388,28 +1586,21 @@ export default function HomePage() {
                     className="flex w-full items-center justify-between px-3 py-2 text-left text-ink hover:bg-surface-sunken"
                     onClick={() => {
                       savedGrid.select(view);
-                      setShowViewPickerPopover(false);
+                      setPanel(null);
                     }}
                   >
-                    {view.name}
+                    {view.name}{view.scope === 'personal' && ' · Personal'}{view.isDefault && ' ★'}
                     {savedGrid.selected?.id === view.id && <Check className="h-4 w-4 text-accent" />}
                   </button>
                 ))}
-                {savedGrid.status && <p role="status" className="px-3 py-2 text-red-600">{savedGrid.status}</p>}
-                {activeView === 'grid' && savedGrid.loaded && <SavedGridViewControls
-                  selected={savedGrid.selected}
-                  config={{ filters, sorts, hiddenFieldIds }}
-                  saving={savedGrid.saving}
-                  save={savedGrid.save}
-                  onSaved={() => setShowViewPickerPopover(false)}
-                />}
+                <ViewActions grid={savedGrid} canEdit={canEdit} canPublish={tableAccess?.canPublish} menu close={() => setPanel(null)} />
 
                 {/* Vista 1: Todos los Servicios */}
                 <button
                   type="button"
                   onClick={() => {
                     savedGrid.select(null);
-                    setShowViewPickerPopover(false);
+                    setPanel(null);
                   }}
                   className={`w-full flex items-center justify-between px-3 py-2 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors text-left ${
                     !savedGrid.selected && activeCustomViewName === 'Todos los Servicios' && activeView === 'grid'
@@ -1431,13 +1622,8 @@ export default function HomePage() {
                   type="button"
                   onClick={() => {
                     savedGrid.select(null);
-                    setActiveCustomViewName('Operaciones & Recursos');
-                    setActiveView('grid');
-                    // Mantener visibles campos operacionales
-                    const opFieldNames = ['Servicio', 'Host', 'Criticidad', 'Watchdog WF009', 'Recursos (RAM/CPU)', 'Estado', 'URL / Acceso'];
-                    const toHide = columns.filter((c) => !opFieldNames.includes(c.name)).map((c) => c.id);
-                    setHiddenFieldIds(toHide);
-                    setShowViewPickerPopover(false);
+                    showOperations();
+                    setPanel(null);
                   }}
                   className={`w-full flex items-center justify-between px-3 py-2 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors text-left ${
                     !savedGrid.selected && activeCustomViewName === 'Operaciones & Recursos' && activeView === 'grid'
@@ -1457,28 +1643,21 @@ export default function HomePage() {
                 <div className="h-px bg-slate-200 dark:bg-slate-800 my-1" />
 
                 <div className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                  Tipos de Vista
+                  Tipo de vista
                 </div>
 
                 {[
                   { id: 'grid', label: 'Cuadrícula', icon: LayoutGrid },
-                  { id: 'gallery', label: 'Galería', icon: LayoutDashboard },
                   { id: 'form', label: 'Formulario', icon: FileText },
                   { id: 'kanban', label: 'Kanban', icon: KanbanIcon },
                   { id: 'calendar', label: 'Calendario', icon: CalendarIcon },
-                  { id: 'timeline', label: 'Línea de tiempo', icon: Clock },
                 ].map((v) => (
                   <button
                     key={v.id}
                     type="button"
                     onClick={() => {
-                      if (v.id === 'grid' || v.id === 'kanban' || v.id === 'calendar' || v.id === 'form') {
-                        if (savedGrid.selected) savedGrid.select(null);
-                        setActiveView(v.id as any);
-                      } else {
-                        alert(`Vista ${v.label} seleccionada`);
-                      }
-                      setShowViewPickerPopover(false);
+                      setActiveView(v.id as SavedGridView['type']);
+                      setPanel(null);
                     }}
                     className="w-full flex items-center justify-between px-3 py-1.5 hover:bg-surface-sunken transition-colors text-left text-ink"
                   >
@@ -1486,212 +1665,26 @@ export default function HomePage() {
                       <v.icon className="w-3.5 h-3.5 text-ink-3" />
                       <span>{v.label}</span>
                     </div>
-                    <Plus className="w-3 h-3 text-ink-3 hover:text-accent" />
+                    {activeView === v.id && <Check className="w-3 h-3 text-accent" />}
                   </button>
                 ))}
               </div>
             )}
           </div>
 
-          <button
-            type="button"
-            className="p-1.5 rounded-xl border border-line text-ink-3 hover:text-ink hover:bg-surface-sunken transition-colors"
-            title="Opciones de vista"
-          >
-            <MoreHorizontal className="w-3.5 h-3.5" />
-          </button>
-        </div>
-
-        {/* Action Controls: Campos, Filtros, Orden, Colores, iCal, Búsqueda, Exportar, + Fila */}
-        <div className="flex flex-wrap items-center gap-2">
-          {/* Popover Ocultar/Mostrar Campos */}
           <div className="relative">
-            <button
-              type="button"
-              onClick={() => {
-                setShowFieldsPopover(!showFieldsPopover);
-                setShowFilterPopover(false);
-                setShowSortPopover(false);
-              }}
-              className={`flex items-center gap-1.5 px-2.5 py-1 text-xs rounded-md border transition-colors shadow-2xs ${
-                hiddenFieldIds.length > 0
-                  ? 'bg-blue-50 border-blue-200 text-blue-700 dark:bg-blue-950/60 dark:border-blue-800 dark:text-blue-300 font-semibold'
-                  : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-50'
-              }`}
-            >
-              <Eye className="w-3.5 h-3.5" />
-              <span>Campos {hiddenFieldIds.length > 0 ? `(${columns.length - hiddenFieldIds.length}/${columns.length})` : ''}</span>
+            <button className="flex items-center gap-2 rounded-lg border border-line px-3 py-2 text-xs" aria-haspopup="dialog" aria-expanded={panel === 'Vista'} onClick={() => toggle('Vista')}>
+              <Palette size={14} /> Vista
             </button>
-            {showFieldsPopover && (
-              <FieldsPopover
-                columns={columns}
-                hiddenFieldIds={hiddenFieldIds}
-                onToggleHidden={(id) =>
-                  setHiddenFieldIds((prev) =>
-                    prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
-                  )
-                }
-                onShowAll={() => setHiddenFieldIds([])}
-                onHideAll={() =>
-                  setHiddenFieldIds(columns.filter((c) => !c.isPrimary).map((c) => c.id))
-                }
-                onClose={() => setShowFieldsPopover(false)}
-              />
-            )}
-          </div>
-
-          {/* Botón "+ Columna" */}
-          <button
-            type="button"
-            onClick={() => setShowNewFieldModal(true)}
-            className="flex items-center gap-1 px-2.5 py-1 text-xs rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/80 shadow-2xs font-medium"
-            title="Agregar una nueva columna a la tabla"
-          >
-            <Plus className="w-3.5 h-3.5 text-emerald-600" />
-            <span>Columna</span>
-          </button>
-
-          {/* Popover Filtros */}
-          <div className="relative">
-            <button
-              type="button"
-              onClick={() => {
-                setShowFilterPopover(!showFilterPopover);
-                setShowFieldsPopover(false);
-                setShowSortPopover(false);
-              }}
-              className={`flex items-center gap-1.5 px-2.5 py-1 text-xs rounded-md border transition-colors shadow-2xs ${
-                filters.length > 0
-                  ? 'bg-blue-50 border-blue-200 text-blue-700 dark:bg-blue-950/60 dark:border-blue-800 dark:text-blue-300 font-semibold'
-                  : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-50'
-              }`}
-            >
-              <Filter className="w-3.5 h-3.5" />
-              <span>Filtro {filters.length > 0 ? `(${filters.length})` : ''}</span>
-            </button>
-            {showFilterPopover && (
-              <FilterPopover
-                columns={columns}
-                filters={filters}
-                onFiltersChange={setFilters}
-                onClose={() => setShowFilterPopover(false)}
-              />
-            )}
-          </div>
-
-          {/* Popover Ordenamiento */}
-          <div className="relative">
-            <button
-              type="button"
-              onClick={() => {
-                setShowSortPopover(!showSortPopover);
-                setShowFilterPopover(false);
-                setShowFieldsPopover(false);
-              }}
-              className={`flex items-center gap-1.5 px-2.5 py-1 text-xs rounded-md border transition-colors shadow-2xs ${
-                sorts.length > 0
-                  ? 'bg-blue-50 border-blue-200 text-blue-700 dark:bg-blue-950/60 dark:border-blue-800 dark:text-blue-300 font-semibold'
-                  : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-50'
-              }`}
-            >
-              <ArrowUpDown className="w-3.5 h-3.5" />
-              <span>Ordenar {sorts.length > 0 ? `(${sorts.length})` : ''}</span>
-            </button>
-            {showSortPopover && (
-              <SortPopover
-                columns={columns}
-                sorts={sorts}
-                onSortsChange={setSorts}
-                onClose={() => setShowSortPopover(false)}
-              />
-            )}
-          </div>
-
-          {/* Popover Agrupar (Group By) - Issue #26 */}
-          <div className="relative">
-            <button
-              type="button"
-              onClick={() => {
-                setShowGroupPopover(!showGroupPopover);
-                setShowColorPopover(false);
-                setShowRowHeightPopover(false);
-                setShowFilterPopover(false);
-                setShowSortPopover(false);
-              }}
-              className={`flex items-center gap-1.5 px-2.5 py-1 text-xs rounded-md border transition-colors shadow-2xs ${
-                groupByColumnId
-                  ? 'bg-accent/10 border-accent/40 text-accent font-semibold'
-                  : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-50'
-              }`}
-            >
-              <Layers className="w-3.5 h-3.5" />
-              <span>Agrupar {groupByColumnId ? `(1)` : ''}</span>
-            </button>
-            {showGroupPopover && (
-              <div
-                className="absolute left-0 top-full mt-1.5 w-56 bg-surface border border-line rounded-xl shadow-xl py-1.5 z-50 text-xs font-medium text-ink"
-                onClick={(e) => e.stopPropagation()}
-              >
-                <div className="px-3 py-1 text-[10px] font-bold text-ink-3 border-b border-line uppercase tracking-wider">
-                  Agrupar por columna
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setGroupByColumnId(null);
-                    setShowGroupPopover(false);
-                  }}
-                  className={`w-full flex items-center justify-between px-3 py-1.5 hover:bg-surface-sunken text-left ${
-                    !groupByColumnId ? 'font-bold text-accent bg-accent/5' : ''
-                  }`}
-                >
-                  <span>Ninguno (Desagrupar)</span>
-                  {!groupByColumnId && <Check className="w-3.5 h-3.5" />}
-                </button>
-                <div className="h-px bg-line my-1" />
-                {columns.map((col) => (
-                  <button
-                    key={col.id}
-                    type="button"
-                    onClick={() => {
-                      setGroupByColumnId(col.id);
-                      setShowGroupPopover(false);
-                    }}
-                    className={`w-full flex items-center justify-between px-3 py-1.5 hover:bg-surface-sunken text-left ${
-                      groupByColumnId === col.id ? 'font-bold text-accent bg-accent/5' : ''
-                    }`}
-                  >
-                    <span className="truncate">{col.name}</span>
-                    {groupByColumnId === col.id && <Check className="w-3.5 h-3.5" />}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-
-          {/* Popover Color y Reglas de Filas - Issue #26 */}
-          <div className="relative">
-            <button
-              type="button"
-              onClick={() => {
-                setShowColorPopover(!showColorPopover);
-                setShowGroupPopover(false);
-                setShowRowHeightPopover(false);
-              }}
-              className={`flex items-center gap-1.5 px-2.5 py-1 text-xs rounded-md border transition-colors shadow-2xs ${
-                conditionalFormatting || zebraStriping
-                  ? 'bg-amber-500/10 border-amber-500/30 text-amber-600 font-semibold'
-                  : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-50'
-              }`}
-            >
-              <Palette className="w-3.5 h-3.5" />
-              <span>Color</span>
-            </button>
-            {showColorPopover && (
-              <div
-                className="absolute left-0 top-full mt-1.5 w-60 bg-surface border border-line rounded-xl shadow-xl p-3 z-50 text-xs space-y-3"
-                onClick={(e) => e.stopPropagation()}
-              >
+            {panel === 'Vista' && <div data-toolbar-popover role="dialog" aria-label="Opciones de vista" className="absolute max-sm:-left-20 sm:right-0 top-full z-50 mt-1 w-60 space-y-3 rounded-xl border border-line bg-surface p-3 text-xs text-ink shadow-xl">
+                {(activeView === 'kanban' || activeView === 'calendar') && <label className="block">
+                  {activeView === 'kanban' ? 'Agrupar tarjetas por' : 'Campo de fecha'}
+                  <select className="block w-full bg-surface p-2" value={(activeView === 'kanban' ? stackField : dateField) ?? ''}
+                    onChange={e => activeView === 'kanban' ? setKanban({ stackFieldId: e.target.value }) : setCalendar({ dateFieldId: e.target.value })}>
+                    {columns.filter(c => c.type === (activeView === 'kanban' ? 'select' : 'date')).map(c =>
+                      <option key={c.id} value={c.id}>{c.name}</option>)}
+                  </select>
+                </label>}
                 <div className="text-[10px] font-bold text-ink-3 uppercase tracking-wider">
                   Colores de Fila
                 </div>
@@ -1713,30 +1706,6 @@ export default function HomePage() {
                     className="w-4 h-4 rounded text-accent"
                   />
                 </label>
-              </div>
-            )}
-          </div>
-
-          {/* Popover Altura de Fila - Issue #26 */}
-          <div className="relative">
-            <button
-              type="button"
-              onClick={() => {
-                setShowRowHeightPopover(!showRowHeightPopover);
-                setShowColorPopover(false);
-                setShowGroupPopover(false);
-              }}
-              className="flex items-center gap-1.5 px-2.5 py-1 text-xs rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-50 transition-colors shadow-2xs"
-              title="Ajustar altura de las filas"
-            >
-              <BarChart2 className="w-3.5 h-3.5" />
-              <span className="capitalize">{rowHeight === 'compact' ? 'Compacto' : rowHeight === 'tall' ? 'Ampliado' : 'Simple'}</span>
-            </button>
-            {showRowHeightPopover && (
-              <div
-                className="absolute left-0 top-full mt-1.5 w-48 bg-surface border border-line rounded-xl shadow-xl py-1 z-50 text-xs font-medium text-ink"
-                onClick={(e) => e.stopPropagation()}
-              >
                 <div className="px-3 py-1 text-[10px] font-bold text-ink-3 border-b border-line uppercase tracking-wider">
                   Altura de Fila
                 </div>
@@ -1750,7 +1719,7 @@ export default function HomePage() {
                     type="button"
                     onClick={() => {
                       setRowHeight(h.id as any);
-                      setShowRowHeightPopover(false);
+                      setPanel(null);
                     }}
                     className={`w-full flex items-center justify-between px-3 py-2 hover:bg-surface-sunken text-left ${
                       rowHeight === h.id ? 'font-bold text-accent bg-accent/5' : ''
@@ -1760,104 +1729,306 @@ export default function HomePage() {
                     {rowHeight === h.id && <Check className="w-3.5 h-3.5" />}
                   </button>
                 ))}
+            </div>}
+          </div>
+          <button type="button" className="ml-auto rounded-lg border border-line px-3 py-2 text-xs"
+            onClick={async () => {
+              try {
+                await navigator.clipboard.writeText(location.href);
+                setNotice(fitsLink(JSON.stringify({ v: 1, ...config.filters })) ? 'Enlace copiado. Requiere acceso a la tabla.' : 'Enlace copiado sin filtros de más de 2 KB.');
+              } catch { setNotice('Copia la dirección desde el navegador.'); }
+            }}>Copiar enlace</button>
+        </div>
+
+        <div className="flex items-center gap-1 text-xs">
+          {/* Popover Filtros */}
+          <div className="relative">
+            <button
+              type="button"
+              aria-haspopup="dialog" aria-expanded={panel === 'Filter'}
+              onClick={() => toggle('Filter')}
+              className={`flex items-center gap-1.5 px-2.5 py-1 text-xs rounded-md border transition-colors shadow-2xs ${
+                filters.length > 0
+                  ? 'bg-blue-50 border-blue-200 text-blue-700 dark:bg-blue-950/60 dark:border-blue-800 dark:text-blue-300 font-semibold'
+                  : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-50'
+              }`}
+            >
+              <Filter className="w-3.5 h-3.5" />
+              <span className="max-xl:sr-only">Filtro {filters.length > 0 ? `(${filters.length})` : ''}</span>
+            </button>
+            {panel === 'Filter' && (
+              <FilterPopover
+                columns={columns}
+                filters={filters}
+                op={filterOp}
+                onOpChange={setFilterOp}
+                onFiltersChange={setFilters}
+                onClose={() => setPanel(null)}
+              />
+            )}
+          </div>
+
+          {/* Popover Ordenamiento */}
+          <div className="relative hidden md:block">
+            <button
+              type="button"
+              aria-haspopup="dialog" aria-expanded={panel === 'Sort'}
+              onClick={() => toggle('Sort')}
+              className={`flex items-center gap-1.5 px-2.5 py-1 text-xs rounded-md border transition-colors shadow-2xs ${
+                sorts.length > 0
+                  ? 'bg-blue-50 border-blue-200 text-blue-700 dark:bg-blue-950/60 dark:border-blue-800 dark:text-blue-300 font-semibold'
+                  : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-50'
+              }`}
+            >
+              <ArrowUpDown className="w-3.5 h-3.5" />
+              <span className="max-xl:sr-only">Ordenar {sorts.length > 0 ? `(${sorts.length})` : ''}</span>
+            </button>
+            {panel === 'Sort' && (
+              <SortPopover
+                columns={columns}
+                sorts={sorts}
+                onSortsChange={setSorts}
+                onClose={() => setPanel(null)}
+              />
+            )}
+          </div>
+
+          {/* Popover Agrupar (Group By) - Issue #26 */}
+          <div className="relative hidden md:block">
+            <button
+              type="button"
+              aria-haspopup="dialog" aria-expanded={panel === 'Group'}
+              onClick={() => toggle('Group')}
+              className={`flex items-center gap-1.5 px-2.5 py-1 text-xs rounded-md border transition-colors shadow-2xs ${
+                groupByColumnId
+                  ? 'bg-accent/10 border-accent/40 text-accent font-semibold'
+                  : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-50'
+              }`}
+            >
+              <Layers className="w-3.5 h-3.5" />
+              <span className="max-xl:sr-only">Agrupar {groupByColumnId ? `(1)` : ''}</span>
+            </button>
+            {panel === 'Group' && (
+              <div
+                data-toolbar-popover role="dialog" aria-label="Agrupar registros" className="absolute left-0 top-full mt-1.5 w-56 bg-surface border border-line rounded-xl shadow-xl py-1.5 z-50 text-xs font-medium text-ink"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <div className="px-3 py-1 text-[10px] font-bold text-ink-3 border-b border-line uppercase tracking-wider">
+                  Agrupar por columna
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setGroupByColumnId(null);
+                    setPanel(null);
+                  }}
+                  className={`w-full flex items-center justify-between px-3 py-1.5 hover:bg-surface-sunken text-left ${
+                    !groupByColumnId ? 'font-bold text-accent bg-accent/5' : ''
+                  }`}
+                >
+                  <span>Sin agrupar</span>
+                  {!groupByColumnId && <Check className="w-3.5 h-3.5" />}
+                </button>
+                <div className="h-px bg-line my-1" />
+                {columns.map((col) => (
+                  <button
+                    key={col.id}
+                    type="button"
+                    onClick={() => {
+                      setGroupByColumnId(col.id);
+                      setPanel(null);
+                    }}
+                    className={`w-full flex items-center justify-between px-3 py-1.5 hover:bg-surface-sunken text-left ${
+                      groupByColumnId === col.id ? 'font-bold text-accent bg-accent/5' : ''
+                    }`}
+                  >
+                    <span className="truncate">{col.name}</span>
+                    {groupByColumnId === col.id && <Check className="w-3.5 h-3.5" />}
+                  </button>
+                ))}
               </div>
             )}
           </div>
 
-          {/* Botón Feed iCal (Activo en vista Calendario) */}
-          {activeView === 'calendar' && (
+          {/* Popover Ocultar/Mostrar Campos */}
+          <div className="relative hidden md:block">
             <button
               type="button"
-              onClick={() => setShowIcalModal(true)}
-              className="flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-md transition-colors shadow-2xs"
+              aria-haspopup="dialog" aria-expanded={panel === 'Fields'}
+              onClick={() => toggle('Fields')}
+              className={`flex items-center gap-1.5 px-2.5 py-1 text-xs rounded-md border transition-colors shadow-2xs ${
+                hiddenFieldIds.length > 0
+                  ? 'bg-blue-50 border-blue-200 text-blue-700 dark:bg-blue-950/60 dark:border-blue-800 dark:text-blue-300 font-semibold'
+                  : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-50'
+              }`}
             >
-              <Rss className="w-3.5 h-3.5" />
-              <span>Feed iCal</span>
+              <Eye className="w-3.5 h-3.5" />
+              <span className="max-xl:sr-only">Campos {hiddenFieldIds.length > 0 ? `(${visibleColumns.length}/${columns.length})` : ''}</span>
             </button>
-          )}
+            {panel === 'Fields' && (
+              <FieldsPopover
+                columns={orderedColumns}
+                onMove={(index, offset) => {
+                  const ids = orderedColumns.map(c => c.id);
+                  ids.splice(index + offset, 0, ids.splice(index, 1)[0]);
+                  setFieldOrder(ids);
+                }}
+                onResize={(id, width) => setFieldWidths(prev => ({ ...prev, [id]: width }))}
+                hiddenFieldIds={hiddenFieldIds}
+                onToggleHidden={(id) =>
+                  setHiddenFieldIds((prev) =>
+                    prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+                  )
+                }
+                onShowAll={() => setHiddenFieldIds([])}
+                onHideAll={() =>
+                  setHiddenFieldIds(columns.filter((c) => !c.isPrimary).map((c) => c.id))
+                }
+                onClose={() => setPanel(null)}
+              />
+            )}
+          </div>
 
           {/* Búsqueda rápida */}
-          <div className="relative">
+          <div className="relative min-w-0 ml-auto">
             <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
             <input
               type="text"
-              placeholder="Buscar..."
+              aria-label="Buscar registros" placeholder="Buscar…"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="pl-8 pr-3 py-1 text-xs rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-white focus:outline-none focus:ring-1 focus:ring-blue-500 w-36 sm:w-44 transition-all"
+              className="pl-8 pr-3 py-1 text-xs rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-white focus:outline-none focus:ring-1 focus:ring-blue-500 w-full max-w-44 min-h-11 transition-all"
             />
           </div>
 
-          <button
-            type="button"
-            onClick={handleExportCSV}
-            className="flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700/60 rounded-md transition-colors shadow-2xs"
-          >
-            <Download className="w-3.5 h-3.5 text-slate-500" />
-            <span>CSV</span>
-          </button>
+          <div className="relative">
+            <button aria-haspopup="dialog" aria-expanded={panel === 'Más'} className="flex items-center gap-1 rounded-lg border border-line px-3 py-2" onClick={() => toggle('Más')}>
+              <MoreHorizontal size={16} /> Más
+            </button>
+            {panel === 'Más' && (
+              <div data-toolbar-popover role="dialog" aria-label="Más acciones" className="absolute right-0 top-full z-50 mt-1 grid max-h-[55vh] overflow-y-auto w-48 gap-1 rounded-xl border border-line bg-surface p-2 shadow-xl [&>button]:min-h-9"
+                onClick={() => setPanel(null)}>
+                <p className="p-2 text-xs text-ink-3 md:hidden">Configuración de campos, fórmulas, webhooks, iCal e importación: disponible en escritorio.</p>
+                <button type="button" onClick={() => void loadData()} className="flex items-center gap-2 rounded p-2 text-ink"><RefreshCw size={14} />Actualizar registros</button>
+                {/* Botón "+ Columna" */}
+                {canEdit && <button
+                  type="button"
+                  onClick={() => setShowNewFieldModal(true)}
+                  className="max-md:hidden flex items-center gap-1 px-2.5 py-1 text-xs rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/80 shadow-2xs font-medium"
+                  title="Agregar una nueva columna a la tabla"
+                >
+                  <Plus className="w-3.5 h-3.5 text-emerald-600" />
+                  <span>Columna</span>
+                </button>}
 
-          {/* Botón Webhooks para n8n */}
-          <button
-            type="button"
-            onClick={() => setShowWebhooksModal(true)}
-            className="flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/50 hover:bg-indigo-100 dark:hover:bg-indigo-900 border border-indigo-200 dark:border-indigo-800 rounded-md transition-colors shadow-2xs"
-            title="Configurar Webhooks salientes a n8n"
-          >
-            <Webhook className="w-3.5 h-3.5 text-indigo-500" />
-            <span>Webhooks</span>
-          </button>
+                {/* Botón Feed iCal (Activo en vista Calendario) */}
+                {activeView === 'calendar' && (
+                  <button
+                    type="button"
+                    onClick={() => setShowIcalModal(true)}
+                    className="max-md:hidden flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-md transition-colors shadow-2xs"
+                  >
+                    <Rss className="w-3.5 h-3.5" />
+                    <span>Suscribir al calendario</span>
+                  </button>
+                )}
 
-          {/* Botón Snapshots de Tabla */}
-          <button
-            type="button"
-            onClick={() => setShowSnapshotsModal(true)}
-            className="flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/50 hover:bg-emerald-100 dark:hover:bg-emerald-900 border border-emerald-200 dark:border-emerald-800 rounded-md transition-colors shadow-2xs"
-            title="Historial de Snapshots y Rollback"
-          >
-            <History className="w-3.5 h-3.5 text-emerald-500" />
-            <span>Snapshots</span>
-          </button>
+                <button
+                  type="button"
+                  onClick={handleExportCSV}
+                  className="flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700/60 rounded-md transition-colors shadow-2xs"
+                >
+                  <Download className="w-3.5 h-3.5 text-slate-500" />
+                  <span>CSV</span>
+                </button>
 
-          {/* Botón Comentarios de Tabla (Issue #28) */}
-          <button
-            type="button"
-            onClick={() => {
-              setActiveCommentTarget({
-                type: 'table',
-                id: currentTableId,
-                title: metadata.tableName,
-              });
-              setShowCommentsDrawer(true);
-            }}
-            className="flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium text-slate-700 dark:text-slate-300 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700/60 rounded-md transition-colors shadow-2xs"
-            title="Abrir panel de comentarios de la tabla"
-          >
-            <MessageSquare className="w-3.5 h-3.5 text-accent" />
-            <span>Comentarios</span>
-          </button>
+                {/* Botón Webhooks para n8n */}
+                {canManage && <button
+                  type="button"
+                  onClick={() => setShowWebhooksModal(true)}
+                  className="max-md:hidden flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/50 hover:bg-indigo-100 dark:hover:bg-indigo-900 border border-indigo-200 dark:border-indigo-800 rounded-md transition-colors shadow-2xs"
+                  title="Configurar Webhooks salientes a n8n"
+                >
+                  <Webhook className="w-3.5 h-3.5 text-indigo-500" />
+                  <span>Webhooks</span>
+                </button>}
 
-          <button
+                {/* Botón Snapshots de Tabla */}
+                {canManage && <button
+                  type="button"
+                  onClick={() => setShowSnapshotsModal(true)}
+                  className="flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/50 hover:bg-emerald-100 dark:hover:bg-emerald-900 border border-emerald-200 dark:border-emerald-800 rounded-md transition-colors shadow-2xs"
+                  title="Historial de Snapshots y Rollback"
+                >
+                  <History className="w-3.5 h-3.5 text-emerald-500" />
+                  <span>Copias de seguridad</span>
+                </button>}
+
+                {/* Botón Comentarios de Tabla (Issue #28) */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveCommentTarget({
+                      type: 'table',
+                      id: currentTableId,
+                      title: metadata.tableName,
+                    });
+                    setShowCommentsDrawer(true);
+                  }}
+                  className="flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium text-slate-700 dark:text-slate-300 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700/60 rounded-md transition-colors shadow-2xs"
+                  title="Abrir panel de comentarios de la tabla"
+                >
+                  <MessageSquare className="w-3.5 h-3.5 text-accent" />
+                  <span>Comentarios</span>
+                </button>
+
+              </div>
+            )}
+          </div>
+          {canEdit && <button
             type="button"
-            onClick={handleAddRow}
-            className="flex items-center gap-1.5 px-3 py-1 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-md transition-colors shadow-sm"
+            data-new-record
+            onClick={() => handleAddRow(window.innerWidth < 768)}
+            className="max-md:fixed max-md:bottom-[calc(5rem+env(safe-area-inset-bottom))] max-md:right-4 max-md:z-30 flex shrink-0 items-center gap-1.5 px-3 py-1 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-md transition-colors shadow-sm"
           >
             <Plus className="w-3.5 h-3.5" />
-            <span>+ Nueva Fila</span>
-          </button>
+            <span>Nueva fila</span>
+          </button>}
         </div>
       </div>
 
+      <ViewActions key={savedGrid.selected?.id ?? 'grid'} grid={savedGrid} canEdit={canEdit} close={() => setPanel(null)} />
+      {savedGrid.status && <p role="status" className="px-4 py-2 text-sm text-ink">{savedGrid.status}</p>}
+      {filters.some(f => !columns.some(c => c.id === f.fieldId)) &&
+        <p role="status" className="bg-amber-50 p-2 text-xs text-amber-900">Filtro inválido. Se ignoraron los campos que ya no existen.</p>}
+      {filters.length > 0 && <div className="flex shrink-0 items-center gap-2 overflow-x-auto whitespace-nowrap border-b border-line bg-surface px-4 py-2 text-xs">
+        {filters.map(filter => <button key={filter.id} className="rounded-full bg-blue-50 px-3 py-1 text-blue-900"
+          onClick={() => setFilters(filters.filter(f => f.id !== filter.id))}>
+          {filter.fieldId} {filter.value} ×
+        </button>)}
+        <button onClick={() => setFilters([])}>Limpiar</button>
+      </div>}
+      {notice && <button className="bg-amber-50 text-amber-900 text-sm p-2" onClick={() => setNotice('')}>{notice} · Cerrar</button>}
       {/* Main Content Area */}
-      <main className="flex-1 overflow-auto p-4">
+      <main className="flex-1 overflow-auto p-4" onTouchStart={e => startGesture(e, 'records')}
+        onTouchCancel={() => { touchOrigin.current = null; }}
+        onTouchEnd={e => { if (endGesture(e, 'records') === 'refresh') void loadData(); }}>
         {isLoading ? (
           <div className="flex items-center justify-center h-64 gap-2 text-slate-400 text-xs font-mono">
             <RefreshCw className="w-4 h-4 animate-spin text-blue-500" />
-            <span>Cargando registros desde PostgreSQL...</span>
+            <span>Cargando registros…</span>
           </div>
-        ) : (
+        ) : loadError ? <div role="alert" className="rounded-xl border border-line bg-surface p-6">
+          <p>No se pudieron cargar los registros.</p>
+          <button onClick={() => void loadData()} className="min-h-11 font-semibold text-accent">Reintentar</button>
+        </div> : (
           <>
-            {activeView === 'grid' && (
+            {activeView === 'grid' && !processedRows.length && <div className="rounded-xl border border-line bg-surface p-6 text-center text-sm">
+              {rows.length ? <><p>No hay registros con estos filtros.</p><button className="text-accent" onClick={() => { setFilters([]); setSearchQuery(''); }}>Limpiar filtros</button></> :
+                <><p>No hay registros.</p>{canEdit && <button className="text-accent" onClick={() => handleAddRow(window.innerWidth < 768)}>Nueva fila</button>}</>}
+            </div>}
+            {activeView === 'grid' && <>
+              {isPhone ? <MobileRecords columns={visibleColumns} rows={processedRows} open={setSelectedRecord} /> :
               <div className="max-w-full">
                 <DataGrid
                   columns={visibleColumns}
@@ -1866,15 +2037,15 @@ export default function HomePage() {
                   zebraStriping={zebraStriping}
                   rowHeight={rowHeight}
                   groupByColumnId={groupByColumnId}
-                  onCellChange={handleCellChange}
+                  onCellChange={canEdit ? handleCellChange : undefined}
                   onRowSelect={(row) => setSelectedRecord(row)}
-                  onAddRow={handleAddRow}
+                  onAddRow={canEdit ? () => handleAddRow() : undefined}
                   onFilterByColumn={(colId) => {
                     setFilters((prev) => [
                       ...prev.filter((f) => f.fieldId !== colId),
                       { id: `flt_${Date.now()}`, fieldId: colId, operator: 'contains', value: '' },
                     ]);
-                    setShowFilterPopover(true);
+                    setPanel('Filter');
                   }}
                   onSortByColumn={(colId, dir) => {
                     setSorts([{ id: `srt_${Date.now()}`, fieldId: colId, direction: dir }]);
@@ -1882,32 +2053,39 @@ export default function HomePage() {
                   onHideColumn={(colId) => {
                     setHiddenFieldIds((prev) => [...prev, colId]);
                   }}
-                  onEditColumn={() => {
+                  onEditColumn={canEdit ? (col) => {
+                    setEditingColumn(col);
                     setShowNewFieldModal(true);
-                  }}
-                  onDuplicateColumn={(col) => {
-                    const newCol: ColumnDef = {
-                      ...col,
-                      id: `${col.id}_copia_${Date.now()}`,
-                      name: `${col.name} (Copia)`,
-                      isPrimary: false,
-                    };
-                    setColumns((prev) => [...prev, newCol]);
-                  }}
-                  onDeleteColumn={(colId) => {
-                    setColumns((prev) => prev.filter((c) => c.id !== colId));
-                  }}
+                  } : undefined}
+                  onDuplicateColumn={canEdit ? async (col) => {
+                    try {
+                      await handleCreateField({ name: col.name + ' (Copia)', type: col.type, options: col.options, width: col.width });
+                    } catch {
+                      setSyncStatus('error');
+                    }
+                  } : undefined}
+                  onDeleteColumn={canManage ? async (colId) => {
+                    const col = columns.find(c => c.id === colId);
+                    if (!col?.fieldId || !confirm(`¿Eliminar el campo «${col.name}»?`)) return;
+                    try {
+                      const res = await fetch(`/api/database/fields/${col.fieldId}`, { method: 'DELETE' });
+                      if (res.ok) await loadData();
+                      else setSyncStatus('error');
+                    } catch {
+                      setSyncStatus('error');
+                    }
+                  } : undefined}
                 />
-              </div>
-            )}
+              </div>}
+            </>}
 
             {/* VISTA KANBAN CON DRAG & DROP (Issue #27) */}
             {activeView === 'kanban' && (
               <div className="flex gap-4 overflow-x-auto pb-4 h-full select-none">
                 {columns
-                  .find((c) => c.id === 'Estado Embarque')
+                  .find((c) => c.id === stackField)
                   ?.options?.options?.map((opt: any) => {
-                    const columnRows = processedRows.filter((r) => r.data['Estado Embarque'] === opt.id);
+                    const columnRows = processedRows.filter((r) => stackField && r.data[stackField] === opt.id);
                     const totalFob = columnRows.reduce((acc, r) => acc + (Number(r.data['Inversión FOB']) || 0), 0);
 
                     return (
@@ -1921,7 +2099,7 @@ export default function HomePage() {
                           e.preventDefault();
                           const rowId = e.dataTransfer.getData('text/plain');
                           if (rowId) {
-                            handleCellChange(rowId, 'Estado Embarque', opt.id);
+                            if (stackField && canEdit) handleCellChange(rowId, stackField, opt.id);
                           }
                         }}
                         className="w-72 shrink-0 flex flex-col bg-surface border border-line rounded-2xl p-3 shadow-2xs"
@@ -1939,7 +2117,7 @@ export default function HomePage() {
                           {columnRows.map((r) => (
                             <div
                               key={r.id}
-                              draggable={true}
+                              draggable={canEdit}
                               onDragStart={(e) => {
                                 e.dataTransfer.setData('text/plain', r.id);
                                 e.dataTransfer.effectAllowed = 'move';
@@ -1995,10 +2173,11 @@ export default function HomePage() {
               <div className="h-[calc(100vh-180px)]">
                 <CalendarView
                   rows={processedRows}
-                  dateFieldId="Fecha Estimada Arribo"
-                  titleFieldId="Código Contenedor"
+                  key={dateField}
+                  dateFieldId={dateField}
+                  titleFieldId={columns.find(c => c.isPrimary)?.id ?? columns[0]?.id}
                   onSelectRecord={(row) => setSelectedRecord(row)}
-                  onAddRecord={() => handleAddRow()}
+                  onAddRecord={canEdit ? () => handleAddRow() : undefined}
                 />
               </div>
             )}
@@ -2078,136 +2257,38 @@ export default function HomePage() {
                   })}
 
                   <div className="pt-2">
-                    <button
+                    {canEdit && <button
                       type="submit"
                       className="w-full py-2.5 px-4 bg-accent hover:bg-accent-strong text-white font-semibold rounded-xl shadow-sm transition-colors"
                     >
                       Guardar y Crear Registro
-                    </button>
+                    </button>}
                   </div>
                 </form>
               </div>
             )}
 
-            {/* VISTA GALERÍA (Issue #27) */}
-            {activeView === 'gallery' && (
-              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 pb-6">
-                {processedRows.map((r) => {
-                  const stateOpt = columns
-                    .find((c) => c.id === 'Estado Embarque')
-                    ?.options?.options?.find((o: any) => o.id === r.data['Estado Embarque']);
-
-                  return (
-                    <div
-                      key={r.id}
-                      onClick={() => setSelectedRecord(r)}
-                      className="bg-surface border border-line rounded-2xl overflow-hidden shadow-2xs hover:shadow-md hover:border-accent transition-all cursor-pointer flex flex-col group"
-                    >
-                      {/* Portada de Tarjeta Galería */}
-                      <div className="h-28 bg-gradient-to-br from-accent/20 via-surface-sunken to-accent/5 p-4 flex flex-col justify-between border-b border-line">
-                        <div className="flex items-center justify-between">
-                          <span className="text-[10px] font-mono text-ink-3 font-bold bg-surface/80 px-2 py-0.5 rounded-full border border-line">
-                            #{r.order || 1}
-                          </span>
-                          {stateOpt && <Badge label={stateOpt.value} colorId={stateOpt.color} />}
-                        </div>
-                        <h4 className="font-mono font-bold text-sm text-ink group-hover:text-accent transition-colors">
-                          {r.data['Código Contenedor']}
-                        </h4>
-                      </div>
-
-                      {/* Atributos clave */}
-                      <div className="p-4 space-y-2.5 text-xs flex-1 flex flex-col justify-between">
-                        <div className="space-y-2">
-                          <div className="flex justify-between items-center text-ink-2">
-                            <span className="text-ink-3">FOB:</span>
-                            <span className="font-mono font-semibold text-ok">
-                              {formatCurrency(r.data['Inversión FOB'], { currencySymbol: 'US$', precision: 2 }).formattedText}
-                            </span>
-                          </div>
-
-                          <div className="flex justify-between items-center text-ink-2">
-                            <span className="text-ink-3">Arribo:</span>
-                            <span className="font-mono">{formatDate(r.data['Fecha Estimada Arribo'])}</span>
-                          </div>
-
-                          <div>
-                            <div className="flex justify-between text-[11px] text-ink-3 mb-1">
-                              <span>Avance:</span>
-                              <span>{r.data['Avance Logístico']}%</span>
-                            </div>
-                            <ProgressBar value={Number(r.data['Avance Logístico'])} showText={false} />
-                          </div>
-                        </div>
-
-                        <div className="pt-2 border-t border-line flex items-center justify-between">
-                          <Rating value={Number(r.data['Calificación Naviera'])} readOnly />
-                          <span className="text-[10px] text-ink-3 font-semibold group-hover:text-accent">
-                            Ver ficha →
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-
-            {/* VISTA LÍNEA DE TIEMPO / TIMELINE GANTT (Issue #27) */}
-            {activeView === 'timeline' && (
-              <div className="bg-surface border border-line rounded-2xl p-4 space-y-4 shadow-2xs overflow-x-auto">
-                <div className="flex items-center justify-between border-b border-line pb-3">
-                  <div className="flex items-center gap-2">
-                    <Clock className="w-4 h-4 text-accent" />
-                    <h3 className="font-bold text-sm text-ink">Cronograma Operativo y Arribos</h3>
-                  </div>
-                  <span className="text-xs text-ink-3 font-mono">
-                    {processedRows.length} embarques en curso
-                  </span>
-                </div>
-
-                <div className="space-y-3 min-w-[700px]">
-                  {processedRows.map((r) => {
-                    const progress = Number(r.data['Avance Logístico']) || 0;
-                    return (
-                      <div
-                        key={r.id}
-                        onClick={() => setSelectedRecord(r)}
-                        className="p-3 rounded-xl border border-line hover:border-accent hover:bg-surface-sunken/40 cursor-pointer transition-all space-y-1.5"
-                      >
-                        <div className="flex items-center justify-between text-xs">
-                          <span className="font-bold text-ink font-mono">
-                            {r.data['Código Contenedor']}
-                          </span>
-                          <span className="text-ink-3 font-mono text-[11px]">
-                            Arribo: {formatDate(r.data['Fecha Estimada Arribo'])}
-                          </span>
-                        </div>
-
-                        {/* Barra horizontal Gantt */}
-                        <div className="h-4 bg-surface-sunken rounded-full overflow-hidden relative border border-line">
-                          <div
-                            className="h-full bg-accent transition-all rounded-full flex items-center justify-end pr-2"
-                            style={{ width: `${Math.max(progress, 8)}%` }}
-                          >
-                            <span className="text-[9px] font-bold text-white font-mono leading-none">
-                              {progress}%
-                            </span>
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
           </>
         )}
       </main>
 
       {/* Drawer Lateral de Detalle con Notas Markdown tipo Notion */}
       {selectedRecord && (
-        <div className="fixed inset-y-0 right-0 w-96 bg-white dark:bg-slate-900 border-l border-slate-200 dark:border-slate-800 shadow-2xl z-50 flex flex-col p-5 overflow-y-auto">
+        <div role={isPhone ? 'dialog' : 'region'} aria-modal={isPhone || undefined} aria-label="Detalle del registro"
+          onTouchStart={e => startGesture(e, 'detail')} onTouchCancel={() => { touchOrigin.current = null; }}
+          onTouchEnd={e => { if (endGesture(e, 'detail') === 'back') setSelectedRecord(null); }}
+          onKeyDown={event => {
+            if (!isPhone || event.key !== 'Tab') return;
+            const controls = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href]')).filter(element => element.getClientRects().length > 0);
+            if (event.shiftKey && document.activeElement === controls[0]) {
+              event.preventDefault();
+              controls.at(-1)?.focus();
+            } else if (!event.shiftKey && document.activeElement === controls.at(-1)) {
+              event.preventDefault();
+              controls[0]?.focus();
+            }
+          }}
+          className="record-drawer fixed inset-y-0 right-0 w-full md:w-96 bg-white dark:bg-slate-900 border-l border-slate-200 dark:border-slate-800 shadow-2xl z-50 flex flex-col p-5 overflow-y-auto">
           <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
             <div>
               <span className="text-[10px] font-mono text-slate-400 uppercase">Detalle del Registro</span>
@@ -2231,16 +2312,17 @@ export default function HomePage() {
               >
                 <MessageSquare className="w-4 h-4" />
               </button>
-              <button
+              {canEdit && <button
                 type="button"
                 onClick={() => handleDeleteRow(selectedRecord.id)}
                 title="Mover a la papelera"
                 className="p-1 rounded-md text-red-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40"
               >
                 <Trash2 className="w-4 h-4" />
-              </button>
+              </button>}
               <button
                 type="button"
+                aria-label="Cerrar registro"
                 onClick={() => setSelectedRecord(null)}
                 className="p-1 rounded-md text-slate-400 hover:text-slate-600 hover:bg-slate-100 dark:hover:bg-slate-800"
               >
@@ -2250,6 +2332,7 @@ export default function HomePage() {
           </div>
 
           <div className="py-4 space-y-4 flex-1">
+            <p role="status" className="text-sm text-ink-2">{syncStatus === 'saving' ? 'Guardando…' : syncStatus === 'error' ? 'Error al guardar. Revisa la conexión.' : 'Sincronizado'}</p>
             {(() => {
               const allImgs: string[] = [];
               for (const c of columns) {
@@ -2261,15 +2344,21 @@ export default function HomePage() {
               return <DrawerImageGallery urls={allImgs} title={rowTitle} />;
             })()}
 
+            {isPhone && canEdit && <div className="space-y-4">
+              {columns.filter(c => c.type !== 'formula').map(c => <RecordField key={selectedRecord.id + ':' + c.id}
+                column={c} value={selectedRecord.data[c.id]} save={value => handleCellChange(selectedRecord.id, c.id, value)} />)}
+            </div>}
             <div className="space-y-2.5 text-xs">
-              {columns.map((c: any) => {
+              {columns.filter(c => !isPhone || !canEdit || c.type === "formula" || extractImageUrls(selectedRecord.data[c.id], c.name).length > 0 || isWebUrl(selectedRecord.data[c.id])).map((c: any) => {
                 const val = selectedRecord.data[c.id];
                 if (val === null || val === undefined || val === '') return null;
                 if (extractImageUrls(val, c.name).length > 0) return null;
                 if (c.name === 'content_hash' || c.name === 'variantes_json') return null;
 
                 let rendered: React.ReactNode = <span className="text-slate-700 dark:text-slate-200 break-words whitespace-pre-wrap">{String(val)}</span>;
-                if (c.type === 'currency') {
+                if (c.type === 'number') {
+                  rendered = <span className="font-mono">{formatNumber(val, c.options?.format)}</span>;
+                } else if (c.type === 'currency') {
                   const { formattedText } = formatCurrency(val, c.options);
                   rendered = <span className="font-mono font-semibold text-emerald-600 dark:text-emerald-400">{formattedText}</span>;
                 } else if (c.type === 'select') {
@@ -2308,6 +2397,8 @@ export default function HomePage() {
                 <span>Notas y Bitácora (Markdown)</span>
               </div>
               <textarea
+                aria-label="Notas y bitácora"
+                readOnly={!canEdit}
                 rows={6}
                 value={selectedRecord.content || ''}
                 onChange={(e) => {
@@ -2355,14 +2446,14 @@ export default function HomePage() {
               </div>
 
               {/* Botón Ver Historial */}
-              <button
+              {canManage && <button
                 type="button"
                 onClick={() => setShowAuditDrawer(true)}
                 className="w-full mt-2 py-1.5 px-2 bg-blue-50 hover:bg-blue-100 text-[#1D5BD8] rounded-md font-semibold text-xs flex items-center justify-center gap-1.5 transition-colors border border-blue-200"
               >
                 <History className="w-3.5 h-3.5" />
                 <span>Ver Registro Forense Completo</span>
-              </button>
+              </button>}
             </div>
           </div>
         </div>
@@ -2372,6 +2463,12 @@ export default function HomePage() {
         </div>
       </div>
 
+      <nav aria-label="Navegación móvil" className="mobile-nav shrink-0 grid grid-cols-4 border-t border-line bg-surface text-xs lg:hidden">
+        <button onClick={() => { setIsSidebarOpen(false); handleSelectTab('workspaces'); }}><TableIcon size={20} />Tablas</button>
+        <button onClick={() => { setIsSidebarOpen(false); openDashboardTab(); }}><LayoutDashboard size={20} />Dashboards</button>
+        <button onClick={() => window.dispatchEvent(new Event('fluxtable:search'))}><Search size={20} />Buscar</button>
+        <button onClick={() => setIsSidebarOpen(value => !value)} aria-expanded={isSidebarOpen}><MoreHorizontal size={20} />Más</button>
+      </nav>
       {/* Modal de Papelera */}
       {showTrashModal && (
         <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
@@ -2534,12 +2631,37 @@ export default function HomePage() {
         onCreate={handleCreateTable}
       />
 
-      {/* Modal para Crear Nueva Columna */}
-      <NewFieldModal
-        isOpen={showNewFieldModal}
-        onClose={() => setShowNewFieldModal(false)}
+      {canEdit && showNewFieldModal && <NewFieldModal
+        isOpen
+        column={editingColumn}
+        onClose={() => {
+          setEditingColumn(undefined);
+          setShowNewFieldModal(false);
+        }}
         onCreate={handleCreateField}
-      />
+        onConverted={(snapshotId) => {
+          setConversion({ tableId: currentTableId, snapshotId });
+          void loadData();
+        }}
+      />}
+      {conversion?.tableId === currentTableId && (
+        <div role="status" className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 flex gap-4 rounded-xl bg-slate-900 p-4 text-sm text-white shadow-lg">
+          Columna convertida
+          <button type="button" aria-label="Deshacer conversión" className="underline" onClick={async () => {
+            try {
+              const res = await fetch(`/api/database/snapshots/${conversion.snapshotId}/restore`, { method: 'POST' });
+              if (!res.ok) throw new Error((await res.json()).error);
+              await loadData();
+            } catch (error) {
+              alert(error instanceof Error ? error.message : 'No se pudo deshacer la conversión');
+            } finally {
+              setConversion(undefined);
+            }
+          }}>Deshacer</button>
+          {canManage && <a className="underline" target="_blank" rel="noreferrer"
+            href={`/api/database/snapshots/${conversion.snapshotId}`}>Ver copia</a>}
+        </div>
+      )}
 
       {/* Menu desplegable de Usuario y Workspaces (Print 1) */}
       <WorkspaceUserMenu
@@ -2615,7 +2737,6 @@ export default function HomePage() {
         targetType={activeCommentTarget.type}
         targetId={activeCommentTarget.id}
         targetTitle={activeCommentTarget.title}
-        currentUser={{ name: user.name, email: user.email }}
       />
 
       {/* Drawer de Auditoría y Trazabilidad de Agentes (Issue #29) */}

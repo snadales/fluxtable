@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/db';
 import { comments } from '@/db/schema';
+import { authorizeCommentChange } from '@/lib/auth/comment-access';
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 
@@ -18,6 +19,8 @@ export async function PATCH(
     const body = await request.json();
     const validated = updateCommentSchema.parse(body);
 
+    const denied = await authorizeCommentChange(request, id, validated.content !== undefined);
+    if (denied) return denied;
     const updateData: Record<string, any> = {
       updatedAt: new Date(),
     };
@@ -61,6 +64,8 @@ export async function DELETE(
 ) {
   try {
     const { id } = await params;
+    const denied = await authorizeCommentChange(request, id, false);
+    if (denied) return denied;
     const [deleted] = await db
       .delete(comments)
       .where(eq(comments.id, id))

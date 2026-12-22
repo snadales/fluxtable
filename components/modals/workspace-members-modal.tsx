@@ -34,6 +34,8 @@ export function WorkspaceMembersModal({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
+  const isOwner = members.some(member => member.userEmail === currentUserEmail && member.role === 'owner');
+
   const fetchMembers = async () => {
     if (!workspaceId) return;
     setIsLoading(true);
@@ -175,6 +177,7 @@ export function WorkspaceMembersModal({
               onChange={(e) => setRoleInput(e.target.value)}
               className="px-3 py-2 text-xs bg-surface-sunken border border-line rounded-lg text-ink focus:outline-none focus:ring-2 focus:ring-accent/40"
             >
+              {isOwner && <option value="owner">Propietario</option>}
               <option value="admin">Admin</option>
               <option value="editor">Editor</option>
               <option value="viewer">Visor</option>
@@ -251,7 +254,7 @@ export function WorkspaceMembersModal({
                       {member.role}
                     </span>
 
-                    {!isSelf && (
+                    {!isSelf && (member.role !== 'owner' || isOwner) && (
                       <button
                         type="button"
                         onClick={() => handleRemoveMember(member.id, member.userEmail)}

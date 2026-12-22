@@ -1,7 +1,8 @@
 # 📖 FluxTable - Manual de Usuario Final
 
 > **Plataforma de Datos & Business Intelligence | Sistema Yarken**  
-> *Versión 2.0 (Edición Cobalto) - Fecha: 2026-11-17*  
+> *Edición Cobalto, actualizada con el rediseño UX del 2026-12-22*
+>
 > *Acceso Web: [https://fluxtable.yarken.cl](https://fluxtable.yarken.cl)*
 
 ---
@@ -43,7 +44,7 @@ La interfaz sigue una arquitectura de **Shell Raíz Persistente (Single-Shell)**
 - **Barra Lateral Izquierda Unificada (`AppSidebar`)**:
   - **Selector de Workspace (`[N] Negocios ▾`)**: Menú desplegable para conmutar al instante entre espacios de trabajo.
   - **Tarjeta de Usuario (`SE Sebastián Nadales ▾`)**: Acceso rápido a perfil, preferencias, cambio de nombre y cierre de sesión.
-  - **Buscador Rápido (`⌘K`)**: Filtra módulos, carpetas y tablas al instante.
+  - **Buscador Rápido (`Cmd/Ctrl+K`)**: Busca tablas y dashboards.
   - **Accesos de Sistema**: `Espacios de Trabajo` (con contador en vivo), `Recientes`, `Papelera` y `Registro de auditoría`.
   - **Árbol de Carpetas y Módulos**: Despliega la jerarquía de módulos del área. Al hacer clic en un módulo abre su Catálogo de Negocio, y al expandir el chevron revela sus Indicadores (K), Gráficos (G), Tablas (T) y Dashboards (D).
 - **Catálogo Estructurado de Activos (`AssetCatalogView`)**:
@@ -51,6 +52,10 @@ La interfaz sigue una arquitectura de **Shell Raíz Persistente (Single-Shell)**
   - Botón interactivo `[+ Nueva Subcarpeta]` para crear subcarpetas anidadas con emojis y colores.
 - **Inspector de Receta de Construcción de KPIs (`KpiRecipeModal`)**:
   - Al hacer clic en cualquier indicador ($K001-K999$), se despliega un inspector con el valor en vivo, la consulta SQL / Metabase de construcción, la ventana de refresco y el semáforo de umbrales SLA (**Óptimo**, **Advertencia**, **Crítico**), con accesos directos a la tabla fuente o al tablero.
+
+Las tablas y dashboards tienen enlaces persistentes que recuperan el documento y la vista o pestaña seleccionada. Consulta [Rutas persistentes y vistas guardadas](fase_2_3_rutas_y_vistas.md#abrir-y-compartir-enlaces) para copiar enlaces y navegar entre documentos.
+
+En iPhone y iPad puedes instalar FluxTable desde Safari y usar la interfaz adaptativa. Véase [PWA y accesibilidad](pwa_accesibilidad.md).
 
 ---
 
@@ -63,7 +68,8 @@ Al pulsar sobre el botón **+** en la cabecera de la tabla, puede seleccionar en
 | :--- | :--- | :--- |
 | **Texto Corto** | Cadena de texto de una sola línea | Nombre de proveedor, SKU |
 | **Texto Largo** | Texto multilínea con formato enriquecido | Notas de auditoría, descripción |
-| **Número** | Valores enteros o decimales con formato | Cantidad, precio unitario, porcentaje |
+| **Número** | Valores enteros o decimales con formato | Cantidad, precio unitario |
+| **Porcentaje** | Número con formato porcentual de 0 a 100 | 45 se muestra como 45 % |
 | **Selección Única** | Lista desplegable con etiquetas de color | Estado: *Pendiente*, *Aprobado*, *Rechazado* |
 | **Selección Múltiple** | Asignación de varias etiquetas simultáneas | Categorías: *Hardware*, *Docker*, *Redes* |
 | **Fecha / Hora** | Selector de calendario con formato regional | Fecha de vencimiento, emisión |
@@ -77,11 +83,15 @@ Al pulsar sobre el botón **+** en la cabecera de la tabla, puede seleccionar en
 - **Pegado masivo**: Puede copiar rangos desde Excel o Google Sheets y pegarlos con `Ctrl+V` / `Cmd+V`.
 - **Panel de Fila (Expand Row)**: Al pulsar la barra espaciadora sobre una fila seleccionada, se abre un modal lateral con todos los campos del registro detallados.
 
+### 4.3. Cambiar el tipo de una columna
+
+En **Acciones de columna → Editar campo**, elige el tipo, revisa la vista previa y confirma la conversión. Se conserva la columna original, con su identificador, nombre y orden. Los detalles de compatibilidad, porcentaje y recuperación están en [Convertir una columna](fase_1_campos_y_acceso.md#convertir-una-columna).
+
 ---
 
 ## 5. Vistas Disponibles
 
-Puede crear múltiples vistas para una misma tabla sin alterar los datos subyacentes:
+Puede crear múltiples vistas para una misma tabla sin alterar los datos subyacentes. Las vistas son compartidas por defecto. Los cambios de filtros, orden y columnas se guardan explícitamente y también se pueden guardar como vistas personales. Consulta [cómo guardar y recuperar una vista](fase_2_3_rutas_y_vistas.md#guardar-y-recuperar-una-vista).
 
 ### 5.1. Vista Grid (Hoja de Cálculo)
 - Perspectiva clásica tabular de alto rendimiento.
@@ -94,7 +104,7 @@ Puede crear múltiples vistas para una misma tabla sin alterar los datos subyace
 
 ### 5.3. Vista Formulario
 - Genera un formulario de ingreso de datos ideal para capturar respuestas o nuevos registros.
-- Cada formulario cuenta con un enlace web directo protegido que puede compartirse para llenado rápido.
+- El acceso a la vista de formulario requiere sesión y permisos sobre la tabla. Para publicar datos de solo lectura, utiliza [Enlaces públicos](enlaces_publicos.md).
 
 ### 5.4. Vista Calendario
 - Representa los registros en una cuadrícula mensual o semanal según el campo de fecha seleccionado.
@@ -125,7 +135,11 @@ El motor de BI de FluxTable le permite crear visualizaciones directas sobre tabl
 - **Diseño Arrastrable (Grid Layout)**: Ajuste el tamaño de cada gráfico o arrástrelo a la posición deseada en el tablero.
 - **Modo Pantalla Completa**: Pulse el botón de pantalla completa para proyectar el dashboard en monitores de monitoreo o reuniones ejecutivas.
 
-### 6.3. Umbrales y Alertas Automáticas
+### 6.3. Compartir un dashboard o una vista
+
+**Compartir** en un dashboard permite conceder acceso por correo. Para lectores externos mediante una URL, utiliza **Enlaces públicos** en el dashboard o en una vista compartida guardada. Consulta la [guía de publicación](enlaces_publicos.md) para elegir columnas o tarjetas, configurar caducidad y revocar acceso.
+
+### 6.4. Umbrales y Alertas Automáticas
 Puede definir alertas en cualquier tarjeta analítica:
 - **Condición**: *Valor mayor que*, *Valor menor que*, o *Variación porcentual superior a*.
 - **Acción**: Despacho automático de evento a **n8n** vía Webhook para notificación inmediata por Telegram o correo electrónico a Sebastián.
@@ -134,5 +148,5 @@ Puede definir alertas en cualquier tarjeta analítica:
 
 ## 7. Exportación e Integraciones
 
-- **Exportar Tabla**: Desde el menú de opciones de la vista, seleccione **Exportar a CSV** o **Descargar JSON**. Los filtros y ordenamientos activos se respetan en el archivo descargado.
+- **Exportar Tabla**: En la barra de la tabla, seleccione **Más → CSV**. Se respetan los filtros, el orden y las columnas visibles de la grilla.
 - **Tokens de Acceso**: En el menú *My Settings > Database Tokens*, puede generar credenciales permanentes para conectar n8n, scripts de Python o agentes de IA.

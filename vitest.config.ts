@@ -4,7 +4,7 @@ import path from 'path';
 export default defineConfig({
   test: {
     globals: true,
-    exclude: [...configDefaults.exclude, 'packages/n8n-nodes-fluxtable/tests/**'],
+    exclude: [...configDefaults.exclude, 'packages/n8n-nodes-fluxtable/tests/**', 'tests/e2e/**'],
     environment: 'node',
     coverage: {
       provider: 'v8',

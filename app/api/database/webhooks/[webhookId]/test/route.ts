@@ -15,7 +15,7 @@ export async function POST(req: NextRequest, context: RouteContext) {
       where: eq(schema.webhooks.id, webhookId),
     });
     if (!webhook) return NextResponse.json({ error: 'WEBHOOK_NOT_FOUND' }, { status: 404 });
-    const access = await authorizeTable(req, webhook.tableId);
+    const access = await authorizeTable(req, webhook.tableId, 'admin');
     if (!access.authenticated) return access.response;
     if (webhook.secretEnv && access.actor.actorType !== 'user') {
       return NextResponse.json({ error: 'SIGNED_WEBHOOK_REQUIRES_USER' }, { status: 403 });

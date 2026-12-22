@@ -5,6 +5,9 @@ import { biCacheManager } from '@/lib/bi/analytics/cache-manager';
 import { biPoolManager, BiSourceType } from '@/lib/bi/connectors/pool-manager';
 import { db } from '@/db';
 import { sql } from 'drizzle-orm';
+import { tables } from '@/db/schema';
+import { tableAccess } from '@/lib/auth/database-access';
+import { bindQuery, localRelation, validQueryStructure } from '@/lib/bi/analytics/query-policy';
 import { actorOf, authorizeCard } from '@/lib/auth/dashboard-access';
 import { mergeSharedQueryConfig } from '@/lib/auth/dashboard-permissions';
 
@@ -17,6 +20,10 @@ export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
     const actor = actorOf(auth.user);
+
+    if (body.rawSql !== undefined && (actor.isApiToken || actor.role !== 'superadmin')) {
+      return NextResponse.json({ error: 'FORBIDDEN', message: 'Solo un superadmin puede enviar SQL' }, { status: 403 });
+    }
 
     // #54: un invitado no envía SQL ni consultas libres. Solo ejecuta la consulta guardada de una
     // tarjeta de un dashboard que puede ver; el cliente aporta rango de fechas y filtros.
@@ -42,6 +49,24 @@ export async function POST(req: NextRequest) {
     let targetParams: any[] = [];
 
     if (body.queryConfig) {
+      if (!validQueryStructure(body.queryConfig)) {
+        return NextResponse.json({ error: 'INVALID_QUERY_CONFIG' }, { status: 400 });
+      }
+      if (sourceType === 'local_baserow') {
+        const relation = localRelation(body.queryConfig.tableOrView);
+        if (!relation) return NextResponse.json({ error: 'FORBIDDEN' }, { status: 403 });
+        // Las vistas generadas llevan los ocho primeros dígitos del UUID. Los invitados
+        // ya están limitados a la tarjeta autorizada por los permisos de dashboard.
+        if (relation.namespace === 'bi_views' && actor.role !== 'shared' && actor.role !== 'superadmin') {
+          const prefix = /^tbl_.+_([a-f0-9]{8})$/.exec(relation.name)?.[1];
+          if (!prefix) return NextResponse.json({ error: 'FORBIDDEN' }, { status: 403 });
+          const matches = await db.select({ id: tables.id }).from(tables)
+            .where(sql`left(${tables.id}::text, 8) = ${prefix}`).limit(2);
+          if (matches.length !== 1) return NextResponse.json({ error: 'NOT_FOUND' }, { status: 404 });
+          const access = await tableAccess(auth.user, matches[0].id, 'viewer');
+          if (!access.authenticated) return access.response;
+        }
+      }
       const built = BiQueryBuilder.buildQuery(body.queryConfig as BiQueryConfig);
       targetSql = built.sql;
       targetParams = built.params;
@@ -88,20 +113,8 @@ export async function POST(req: NextRequest) {
     let columns: string[] = [];
 
     if (sourceType === 'local_baserow') {
-      // Reemplazar $1, $2 por parámetros sanitizados si se usa raw query o drizzle execute
-      if (targetParams.length > 0) {
-        let parameterizedSql = targetSql;
-        targetParams.forEach((val, idx) => {
-          const placeholder = `$${idx + 1}`;
-          const safeVal = typeof val === 'number' ? val : `'${String(val).replace(/'/g, "''")}'`;
-          parameterizedSql = parameterizedSql.replace(placeholder, String(safeVal));
-        });
-        const result: any = await db.execute(sql.raw(parameterizedSql));
-        rows = result.rows || result;
-      } else {
-        const result: any = await db.execute(sql.raw(targetSql));
-        rows = result.rows || result;
-      }
+      const result = await db.execute(bindQuery(targetSql, targetParams));
+      rows = result.rows;
 
       if (rows.length > 0) {
         columns = Object.keys(rows[0]);

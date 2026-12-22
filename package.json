@@ -7,7 +7,7 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "next lint",
+    "lint": "eslint app components db lib middleware.ts instrumentation.ts instrumentation.node.ts tests/e2e --ext .ts,.tsx",
     "test": "vitest run",
     "test:n8n": "vitest run --config packages/n8n-nodes-fluxtable/vitest.config.ts",
     "test:coverage": "vitest run --coverage",
@@ -15,7 +15,9 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
     "db:push": "drizzle-kit push",
-    "db:seed": "tsx db/seed.ts"
+    "db:seed": "tsx db/seed.ts",
+    "test:e2e:install": "bash scripts/install-playwright.sh",
+    "test:e2e": "PLAYWRIGHT_BROWSERS_PATH=0 LD_LIBRARY_PATH=\"$PWD/node_modules/.cache/fluxtable-chromium/usr/lib/x86_64-linux-gnu:$PWD/node_modules/.cache/fluxtable-chromium/lib/x86_64-linux-gnu${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}\" playwright test --config tests/e2e/playwright.config.ts"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.108.0",
@@ -36,7 +38,9 @@
     "zustand": "^5.1.0"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
     "@electric-sql/pglite": "^0.3.15",
+    "@playwright/test": "^1.66.1",
     "@types/echarts": "^4.9.22",
     "@types/node": "^22.9.0",
     "@types/pg": "^8.11.10",
@@ -45,6 +49,8 @@
     "@vitest/coverage-v8": "^2.1.9",
     "autoprefixer": "^10.4.20",
     "drizzle-kit": "^0.28.1",
+    "eslint": "^8.57.1",
+    "eslint-config-next": "^15.5.31",
     "pino-pretty": "^13.0.0",
     "postcss": "^8.4.49",
     "tailwindcss": "^3.4.15",

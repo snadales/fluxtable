@@ -1,36 +1,38 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/db';
 import { comments } from '@/db/schema';
-import { eq, and, desc, asc } from 'drizzle-orm';
+import { authorizeComment } from '@/lib/auth/comment-access';
+import { eq, and, asc } from 'drizzle-orm';
 import { z } from 'zod';
 
+const targetTypes = z.enum(['row', 'table', 'dashboard', 'card']);
 const createCommentSchema = z.object({
-  targetType: z.enum(['row', 'table', 'dashboard', 'card']),
+  targetType: targetTypes,
   targetId: z.string().min(1),
-  authorName: z.string().min(1).default('Sebastián Nadales'),
-  authorEmail: z.string().email().optional().nullable(),
   content: z.string().min(1, 'El comentario no puede estar vacío'),
 });
 
 export async function GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url);
-    const targetType = searchParams.get('targetType');
+    const targetType = targetTypes.safeParse(searchParams.get('targetType'));
     const targetId = searchParams.get('targetId');
 
-    if (!targetType || !targetId) {
+    if (!targetType.success || !targetId) {
       return NextResponse.json(
         { error: 'targetType y targetId son requeridos' },
         { status: 400 }
       );
     }
 
+    const access = await authorizeComment(request, { targetType: targetType.data, targetId });
+    if (access instanceof NextResponse) return access;
     const results = await db
       .select()
       .from(comments)
       .where(
         and(
-          eq(comments.targetType, targetType as any),
+          eq(comments.targetType, targetType.data),
           eq(comments.targetId, targetId)
         )
       )
@@ -51,13 +53,17 @@ export async function POST(request: NextRequest) {
     const body = await request.json();
     const validated = createCommentSchema.parse(body);
 
+    const access = await authorizeComment(request, validated);
+    if (access instanceof NextResponse) return access;
+    const { user } = access;
     const [created] = await db
       .insert(comments)
       .values({
         targetType: validated.targetType,
         targetId: validated.targetId,
-        authorName: validated.authorName,
-        authorEmail: validated.authorEmail || null,
+        userId: user.id,
+        authorName: user.name || user.email,
+        authorEmail: user.email,
         content: validated.content,
         resolved: false,
       })

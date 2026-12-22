@@ -28,6 +28,7 @@ export const TableWebhooksModal: React.FC<TableWebhooksModalProps> = ({
   const [webhooks, setWebhooks] = useState<WebhookItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [showAddForm, setShowAddForm] = useState(false);
+  const [createError, setCreateError] = useState('');
   const [name, setName] = useState('');
   const [url, setUrl] = useState('');
   const [createdEvent, setCreatedEvent] = useState(true);
@@ -52,6 +53,8 @@ export const TableWebhooksModal: React.FC<TableWebhooksModalProps> = ({
   };
 
   useEffect(() => {
+    setWebhooks([]);
+    setCreateError('');
     if (isOpen) {
       fetchWebhooks();
     }
@@ -63,6 +66,7 @@ export const TableWebhooksModal: React.FC<TableWebhooksModalProps> = ({
     e.preventDefault();
     if (!name.trim() || !url.trim()) return;
 
+    setCreateError('');
     const events: string[] = [];
     if (createdEvent) events.push('rows.created');
     if (updatedEvent) events.push('rows.updated');
@@ -79,9 +83,11 @@ export const TableWebhooksModal: React.FC<TableWebhooksModalProps> = ({
         setUrl('');
         setShowAddForm(false);
         fetchWebhooks();
+      } else {
+        setCreateError((await res.json()).message || 'No se pudo crear el webhook');
       }
-    } catch (err) {
-      console.error('Error creating webhook:', err);
+    } catch {
+      setCreateError('No se pudo contactar con el servidor');
     }
   };
 
@@ -182,8 +188,9 @@ export const TableWebhooksModal: React.FC<TableWebhooksModalProps> = ({
           {showAddForm && (
             <form onSubmit={handleCreate} className="p-4 bg-slate-50 dark:bg-slate-800/50 rounded-xl border border-slate-200 dark:border-slate-700 space-y-4">
               <h4 className="text-sm font-semibold text-slate-800 dark:text-slate-200">
-                Registrar Webhook para n8n
+                Registrar webhook para n8n
               </h4>
+              {createError && <p role="alert" className="text-xs text-danger">{createError}</p>}
               <div className="space-y-3">
                 <div>
                   <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">

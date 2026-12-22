@@ -44,6 +44,8 @@ flowchart TD
 
 ---
 
+Las rutas privadas persistentes usan el shell común con verificación de sesión y permiso de recurso. Las rutas públicas tienen páginas y APIs específicas de lectura. Véanse [Rutas y vistas guardadas](fase_2_3_rutas_y_vistas.md) y [Enlaces públicos](enlaces_publicos.md). El service worker de producción y su política de caché se detallan en [PWA y accesibilidad](pwa_accesibilidad.md).
+
 ## 2. Principios de Diseño y Desacoplamiento de Capas
 
 1. **Arquitectura Single-Shell (Issue #37):**
