@@ -153,3 +153,13 @@ En caso de fallo crítico tras un despliegue:
 # Revertir al commit anterior en ZBook
 ssh zbook "cd /home/snadales/docker/baserow-lite && git checkout HEAD~1 && docker compose build app && docker compose up -d app"
 ```
+
+## 7. Preparación del despliegue del rediseño UX
+
+En un despliegue autorizado, revisar y aplicar `0007_shared_views` y `0008_public_links` conforme al [modelo de datos](dataModel.md#configuración-de-vistas-y-enlaces-públicos). La migración de enlaces elimina los tokens anteriores en claro, por lo que las publicaciones se crean desde la interfaz.
+
+- [Campos y acceso privado](fase_1_campos_y_acceso.md#acceso-privado) detalla la lista de hosts HTTPS de webhooks y la clave compartida para firmas de adjuntos.
+- [Preparación de infraestructura](enlaces_publicos.md#preparación-de-infraestructura-por-el-dueño) describe orígenes HTTPS independientes, Bypass de Cloudflare, proxy, caché y pruebas de revocación para publicaciones.
+- [PWA y accesibilidad](pwa_accesibilidad.md) documenta instalación y las comprobaciones pendientes en dispositivos.
+
+Las migraciones nuevas se probaron con datos previos en PGlite. Las verificaciones detectaron diferencias históricas entre el esquema Drizzle y el historial SQL (`comments`, índice único de membresías y `bases.description`). Revisar la base de destino durante la preparación autorizada. El detalle de la validación local está en [el historial de cambios](../changeLog.md).

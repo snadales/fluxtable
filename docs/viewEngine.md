@@ -235,7 +235,7 @@ flowchart LR
 - **Navegación por Teclado:**
   - `Flechas`: Desplazan la celda activa.
   - `Enter`: Entra en modo edición de celda; en una celda en edición, confirma el cambio y salta a la fila inferior.
-  - `Tab` / `Shift+Tab`: Salta a la siguiente/anterior celda horizontalmente.
+  - `Tab` / `Shift+Tab`: Permite salir de la cuadrícula; las flechas desplazan la celda activa.
   - `Escape`: Cancela la edición y restaura el valor original sin mutar el servidor.
 - **Renderizado por Tipo de Celda:**
   - `text`: Input directo sin borde, autoselecciona texto al enfocar.
@@ -260,9 +260,7 @@ flowchart LR
 - **Validaciones:**
   - Valida tipos de datos y obligatoriedad (`required: true`).
   - Validación de email, URLs, montos mínimos o máximos.
-- **Acceso Público con Token:**
-  - Si `view.isPublic === true`, se genera un enlace compartible `/share/form/[publicToken]` sin requerir login de workspace.
-  - Modo kiosco: al enviar una respuesta, muestra mensaje de agradecimiento y botón para enviar otra respuesta.
+- **Acceso:** La vista de formulario requiere sesión y permisos de escritura para crear registros. La publicación de vistas de solo lectura se gestiona mediante [Enlaces públicos](enlaces_publicos.md).
 
 ### 3.4. Vista Detalle de Registro (Drawer / Modal)
 - **Despliegue Vertical:** Panel lateral deslizable (Drawer) al hacer doble click en una fila o presionar `Barra Espaciadora` sobre una fila en Grid/Kanban.
@@ -272,3 +270,7 @@ flowchart LR
   - Fecha y hora exacta.
   - Diferencia de valores (`oldValue` ➔ `newValue`).
   - Botón para revertir un campo a su valor anterior.
+
+## 4. Vistas guardadas y formatos del rediseño UX
+
+La [guía de rutas y vistas guardadas](fase_2_3_rutas_y_vistas.md) describe el guardado explícito, la configuración v1, los borradores, ámbitos y control de concurrencia. Para el porcentaje como formato numérico de 0–100 y la conversión de una columna existente, consulta [Campos, permisos y adjuntos](fase_1_campos_y_acceso.md). La experiencia táctil y de teclado actual se documenta en [PWA y accesibilidad](pwa_accesibilidad.md).

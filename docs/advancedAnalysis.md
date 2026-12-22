@@ -14,7 +14,7 @@
 | **Ergonomía de Grid** | Teclado total, freeze columns, agrupación multinivel con agregados. | Virtualizado, pero navegación por teclado más rígida. | Bloques de vista con tabs superiores, ágil. | **Virtualización TanStack (60 FPS), navegación total por teclado (Flechas/Tab/Enter/Esc), freeze columns y tabs superiores tipo Notion.** |
 | **Contenido dentro del Registro** | Solo campos en panel lateral. | Modal estándar con campos. | Canvas completo de Markdown dentro de cada fila. | **Drawer lateral con campos estructurados + Editor Markdown enriquecido para notas + Activity Feed de cambios.** |
 | **Fórmulas** | Sintaxis rica tipo Excel pero compleja. | Fórmulas limitadas o con sintaxis particular. | Expresiones lógicas simples y formateadas. | **Evaluador AST puro en TypeScript (sin `eval()`), soporte de `IF`, `DATE_ADD`, `CONCAT`, `ROUND` y referencias entre campos.** |
-| **Captura y Formularios** | Formularios pulidos con lógica condicional. | Formularios funcionales. | Formularios limitados a páginas públicas. | **Formularios generados desde el schema con Zod, acceso público por token seguro y modo kiosco.** |
+| **Captura y Formularios** | Formularios pulidos con lógica condicional. | Formularios funcionales. | Formularios limitados a páginas públicas. | **Formularios de captura con acceso autenticado. Publicación de vistas de lectura mediante [enlaces públicos](enlaces_publicos.md).** |
 | **Privacidad y API** | API con límites de rate estrictos (5 req/s). | API REST buena pero atada a base. | API con bloques JSON engorrosos. | **API REST tokenizada directa sin rate-limits artificiales, exportación CSV inmediata y backups locales SQL.** |
 
 ---

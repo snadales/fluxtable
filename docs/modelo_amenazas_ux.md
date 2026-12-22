@@ -18,7 +18,8 @@ Base revisada en `94c6d6d`, según la auditoría aprobada del 21 de diciembre de
 | Editar y borrar registros | Sí | Sí | Sí | — |
 | Crear y editar campos | Sí | Sí | Sí | — |
 | Borrar campos | Sí | Sí | — | — |
-| Gestionar vistas compartidas y publicar enlaces | Sí | Sí | Sí | — |
+| Gestionar vistas compartidas y publicar enlaces con sesión humana | Sí | Sí | Sí | — |
+| Guardar vistas personales con sesión humana | Sí | Sí | Sí | Sí |
 | Webhooks | Sí | Sí | — | — |
 | Gestionar miembros | Sí | Sí, salvo owner | — | — |
 | Papelera | Sí | Sí | Su workspace | — |
@@ -26,7 +27,7 @@ Base revisada en `94c6d6d`, según la auditoría aprobada del 21 de diciembre de
 
 Los roles globales (`users.role`), de workspace (`workspace_members.role`) y de compartir dashboard (`dashboard_shares.role`) tienen ámbitos distintos. Las pruebas deben cubrir pertenencia al recurso y matriz de rol × acción, incluidos tokens API y usuarios invitados. Responder 404 para recursos ajenos, respetando los contratos de autenticación y autorización aprobados.
 
-## Inventario para la fase 1
+## Inventario de amenazas previo a la fase 1
 
 | Superficie (bajo `app/api/`) | Amenaza y control pendiente |
 | --- | --- |
@@ -39,7 +40,7 @@ Los roles globales (`users.role`), de workspace (`workspace_members.role`) y de 
 | `bi/query`, `admin/bi/sync-views`, `bi/alerts/evaluate` | Consultas arbitrarias y administración expuesta; verificar rol y origen de la configuración. |
 | `v1/calendar/ical` | Feed fuera del perímetro; prever enlaces revocables `kind=ical`. |
 
-## Amenazas de las fases siguientes
+## Amenazas y controles de las fases 2–6
 
 | Amenaza | Control y prueba de aceptación |
 | --- | --- |
@@ -48,8 +49,10 @@ Los roles globales (`users.role`), de workspace (`workspace_members.role`) y de 
 | Exposición por enlace público | `public_links` con token aleatorio ≥128 bits, hash SHA-256, revocación/expiración inmediata sin caché. Solo GET bajo `/api/public/*`; pruebas de token revocado, expirado, inválido y métodos de escritura. |
 | Exposición de campos ocultos, filtros o CSV | Proyección única del servidor para JSON, búsqueda y CSV; límites de filas y tasa, paridad de filtros. Advertir que las fórmulas pueden revelar campos ocultos. |
 | Filtración de adjuntos | URLs HMAC de hasta 10 minutos ligadas a registro y campo visible; HTML/SVG nunca inline; respetar opciones de enlace. |
-| Exposición BI externa | Cargar configuración por tarjeta desde el servidor, comprobar pertenencia al dashboard, prohibir `rawSql`; `local_baserow` por defecto y habilitación explícita por tarjeta para otras fuentes; parámetros permitidos y límites de filas. |
+| Exposición BI externa | Cargar configuración por tarjeta desde el servidor, comprobar pertenencia al dashboard, prohibir `rawSql`; la implementación pública actual admite únicamente `local_baserow` y limita filas. |
 | Fuga de tokens y rastreo | `X-Robots-Tag: noindex, nofollow`, `Referrer-Policy: no-referrer`, evitar tokens en logs, tasa por token. |
 | Caché PWA con datos privados | Solo shell estático en service worker; `/api/*` y `/p/*` siempre por red; al cerrar sesión limpiar Cache Storage y borradores; comprobar en iOS y iPadOS. |
 
-Antes de abrir enlaces, el dueño debe configurar Bypass de Cloudflare acotado a `/p/*`, `/api/public/*` y `/_next/*` y aprobar la lista blanca de fuentes BI públicas. Las pruebas de integración deben usar PGlite y las de navegador Playwright/axe. La fase 0 documenta los riesgos y prepara estas herramientas.
+El cierre del #65 y las fases 1–6 implementan los controles anteriores para el acceso privado y la publicación de tablas y dashboards. El feed iCal queda privado con sesión o token API de lectura de la tabla. La clase `ical` está prevista en el esquema de enlaces, con publicación pendiente.
+
+La configuración de Cloudflare, los orígenes públicos y los secretos de adjuntos se describen en [Enlaces públicos](enlaces_publicos.md#preparación-de-infraestructura-por-el-dueño). Para el estado de validación y pruebas, véanse [el entorno de pruebas](entorno_pruebas.md) y [el historial de cambios](../changeLog.md).

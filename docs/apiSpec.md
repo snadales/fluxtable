@@ -6,7 +6,7 @@ Este documento define la interfaz de programación REST de **BaserowLite**, perm
 
 ## 1. Autenticación y Cabeceras
 
-Todas las llamadas a la API requieren una cabecera de autorización Bearer:
+Las operaciones privadas requieren sesión o un token API autorizado para el recurso. Ejemplo de cabecera Bearer:
 
 ```http
 Authorization: Bearer br_live_abc123...
@@ -131,3 +131,11 @@ DELETE /api/v1/workspaces/{workspaceId}/tables/{tableId}/records/{recordId}
 
 - `POST /api/v1/workspaces/{workspaceId}/tables/{tableId}/import-csv`: Carga archivo `multipart/form-data`, infiere automáticamente tipos de datos (número, fecha, texto) o permite mapear encabezados contra campos existentes.
 - `GET /api/v1/workspaces/{workspaceId}/tables/{tableId}/export-csv`: Genera stream de descarga CSV con delimitador configurable (coma o punto y coma para Excel es-CL) y nombres legibles de columnas.
+
+## 5. Contratos incorporados en el rediseño UX
+
+- [Conversión de campos y adjuntos privados](fase_1_campos_y_acceso.md) describe la vista previa, confirmación, restauración y firmas.
+- [Vistas guardadas](fase_2_3_rutas_y_vistas.md#contrato-de-persistencia-y-api) describe los endpoints de gestión, los ámbitos y el control de versiones.
+- [Enlaces públicos](enlaces_publicos.md) documenta la gestión autenticada y las APIs de lectura anónima mediante token de publicación para tablas y dashboards. Las operaciones de publicación requieren sesión humana y permisos específicos.
+
+La autorización de recursos se rige por el [modelo de amenazas](modelo_amenazas_ux.md).

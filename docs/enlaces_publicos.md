@@ -2,7 +2,7 @@
 
 ## Publicación de vistas
 
-Guarda una vista compartida y abre **Enlaces públicos** en el menú de su pestaña. La publicación, la consulta de enlaces activos, la regeneración y la revocación requieren sesión humana y rol de workspace editor, admin u owner. Un rol global o de dashboard por sí solo no concede este permiso. Las vistas personales y los borradores locales quedan fuera.
+[Guarda una vista compartida](fase_2_3_rutas_y_vistas.md#guardar-y-recuperar-una-vista) y abre **Enlaces públicos** en el menú de su pestaña. La publicación, la consulta de enlaces activos, la regeneración y la revocación requieren sesión humana y rol de workspace editor, admin u owner. Un rol global o de dashboard por sí solo no concede este permiso. Las vistas personales y los borradores locales quedan fuera.
 
 Comprueba columnas, filtros, fórmulas, búsqueda y adjuntos antes de crear un enlace. Cualquiera con la URL verá los cambios guardados en la vista y los registros que cumplan sus filtros. Las fórmulas y las columnas calculadas pueden mostrar valores derivados de información privada. El enlace nunca incorpora columnas nuevas automáticamente. Al ocultar una columna en la vista deja de publicarse. Al volver a mostrarla se publica de nuevo si se incluyó al crear el enlace.
 
@@ -29,7 +29,7 @@ La página `/p/d/<token>` muestra el título y hasta ocho tarjetas por página. 
 
 ## Preparación de infraestructura por el dueño
 
-1. Aplicar la migración Drizzle `0008_public_links` mediante el flujo de despliegue autorizado. Retira los tokens antiguos en claro. Los enlaces deben emitirse desde el diálogo.
+1. Aplicar las migraciones Drizzle `0007_shared_views` y `0008_public_links` mediante el flujo de despliegue autorizado. Retira los tokens antiguos en claro. Los enlaces deben emitirse desde el diálogo.
 2. Inyectar `FLUXTABLE_PUBLIC_ORIGIN` y `FLUXTABLE_PUBLIC_ATTACHMENTS_ORIGIN` como orígenes HTTPS sin ruta y con nombres de host distintos. Sin esta separación se deshabilitan los adjuntos públicos. Inyectar `FLUXTABLE_ATTACHMENT_SECRET` desde el gestor de secretos en todas las réplicas. Sin clave compartida, cada proceso usa una clave efímera y las firmas dejan de funcionar al reiniciar o cambiar de proceso.
 3. En el dominio de archivos permitir únicamente GET de `/api/public/attachments/*` hacia FluxTable, exigir TLS, conservar el Host validado y excluir cookies de sesión. La firma HMAC dura como máximo diez minutos. Se comprueban de nuevo el enlace, el registro y la columna. El navegador recibe una descarga con MIME verificado o binario genérico.
 4. En Cloudflare Access limitar el Bypass a las rutas necesarias de `/p/*`, `/api/public/*` y `/_next/*`. Mantener protegida la API de administración. Desactivar la caché de páginas y API públicas. Excluir rutas con tokens y parámetros de firma de los registros de Caddy, cloudflared, analítica y trazas.

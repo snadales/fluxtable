@@ -108,6 +108,10 @@ Al hacer clic en el botón de inspección o en cualquier KPI:
 
 ---
 
+### 5.6. Enlaces de dashboard
+
+El dashboard privado se abre en `/d/<id>` con acceso por sesión. La gestión de **Compartir** por correo conserva los roles específicos de dashboard. La publicación anónima de solo lectura usa `/p/d/<token>` y selecciona tarjetas elegibles de fuentes locales. Consulta [Dashboards de solo lectura](enlaces_publicos.md#dashboards-de-solo-lectura) para límites, filtros, revisión de tarjetas y revocación.
+
 ## 6. Sistema de Alertas por Umbrales y Notificaciones
 
 Cada tarjeta analítica puede convertirse en un centinela activo del negocio:

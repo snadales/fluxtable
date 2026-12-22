@@ -2,7 +2,7 @@
 
 ## Convertir una columna
 
-En la grilla, abrir «Acciones de columna», elegir «Editar campo», seleccionar el tipo y pulsar «Vista previa». El nombre se conserva. La grilla usa el nombre para mostrar los datos y el UUID para modificar el campo.
+En la grilla, abrir «Acciones de columna», elegir «Editar campo», seleccionar el tipo y pulsar «Vista previa». La conversión modifica la columna existente sin duplicarla y conserva su UUID, nombre y orden. La grilla usa el nombre para mostrar los datos y el UUID para modificar el campo. Los campos protegidos, calculados, vinculados y de adjuntos quedan fuera de este flujo.
 
 El servidor admite texto, número, moneda, fecha, selección simple, casilla, calificación y progreso. Porcentaje usa `number` con `options.format = 'percent'`. Un valor 45 se muestra como 45 %. El cambio de formato deja intactos los valores numéricos, incluidas las cadenas heredadas. Las escrituras de porcentajes se validan entre 0 y 100. Progreso conserva su barra.
 
@@ -22,5 +22,5 @@ La matriz está en [el modelo de amenazas](modelo_amenazas_ux.md). La API de cam
 
 - Configurar `FLUXTABLE_WEBHOOK_HOSTS` con los hosts HTTPS permitidos separados por comas. Incluir el puerto si es distinto de 443. Se exige coincidencia exacta y se rechazan credenciales en la URL y redirecciones. Sin lista se bloquean las altas, los cambios de URL y los envíos, incluidos los de webhooks existentes. La lista debe identificar destinos y DNS de confianza.
 - En varias réplicas, inyectar la misma clave aleatoria mediante `FLUXTABLE_ATTACHMENT_SECRET`. Sin esta variable, cada proceso usa una clave temporal y el reinicio invalida sus firmas.
-- La subida requiere `file`, `recordId` y `fieldId` de tipo adjunto. Devuelve una URL firmada HMAC-SHA-256 válida diez minutos. Para renovarla usar `POST /api/v1/attachments/<id>` con acceso de lectura. La firma cubre el adjunto, el registro, el campo y la caducidad. El GET privado por UUID sigue disponible por compatibilidad. En todos los casos se comprueban la identidad y la pertenencia actuales. La publicación por enlace queda en las fases 4 y 5.
+- La subida requiere `file`, `recordId` y `fieldId` de tipo adjunto. Devuelve una URL firmada HMAC-SHA-256 válida diez minutos. Para renovarla usar `POST /api/v1/attachments/<id>` con acceso de lectura. La firma cubre el adjunto, el registro, el campo y la caducidad. El GET privado por UUID sigue disponible por compatibilidad. En todos los casos se comprueban la identidad y la pertenencia actuales. La publicación de adjuntos se detalla en [Enlaces públicos](enlaces_publicos.md).
 - Se admiten imágenes JPEG, PNG, GIF y WebP, PDF, ZIP, DOCX, XLSX y texto UTF-8 en TXT, JSON, CSV, TSV y MD. Se verifica extensión y firma de archivo o codificación. Solo las imágenes raster permitidas se sirven en línea. Los documentos de Office se tratan como ZIP y los archivos heredados desconocidos se descargan como binarios. Las descargas llevan `private, no-store` y `nosniff`.

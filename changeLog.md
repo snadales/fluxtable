@@ -2,6 +2,23 @@
 
 ---
 
+## [2026-12-22] Rediseño UX (fases 0–6) y seguridad (#64, #65–#72)
+
+- **Intención:** Mejorar la navegación, el trabajo con vistas y campos, la publicación de datos y la experiencia móvil, con autorización por recurso y rol.
+- **Cambios realizados:**
+  - **Fase 0 (#66):** Instrucciones de agentes, [modelo de amenazas](docs/modelo_amenazas_ux.md) y [entorno de pruebas](docs/entorno_pruebas.md) reproducible con PGlite, Vitest, Playwright y axe.
+  - **Seguridad (#65):** Control de membresía y roles en catálogo, miembros, registros, campos, vistas, adjuntos, comentarios, copias, auditoría, papelera, webhooks, iCal y BI. Protección del último propietario y aislamiento de tokens por recurso. Véase el [manual de seguridad](docs/manual_seguridad.md).
+  - **Fase 1 (#67):** Conversión de columna in situ, conservando UUID, nombre y orden, con vista previa, validación, copia restaurable y deshacer. Porcentaje de 0–100 mediante `number` y `options.format='percent'`, sin reescalar datos existentes. Firmas de adjuntos privados y destinos HTTPS permitidos para webhooks. [Campos y acceso](docs/fase_1_campos_y_acceso.md).
+  - **Fase 2 (#68):** Rutas privadas persistentes `/t/<tabla>/v/<vista>` y `/d/<id>`, retorno seguro tras login y redirección de enlaces antiguos de dashboard. Barra de herramientas renovada y búsqueda rápida.
+  - **Fase 3 (#69):** Vistas guardadas compartidas por defecto, personales opcionales, borradores locales, guardado explícito y detección de conflictos. Filtros Y/O, orden multinivel y CSV según la vista. Migración `0007_shared_views`. [Rutas y vistas guardadas](docs/fase_2_3_rutas_y_vistas.md).
+  - **Fase 4 (#70):** Enlaces públicos de tablas en `/p/<token>`, de solo lectura, con proyección de columnas, búsqueda, CSV y adjuntos opcionales. Migración `0008_public_links`, huella SHA-256, caducidad, regeneración y revocación inmediata.
+  - **Fase 5 (#71):** Dashboards de solo lectura en `/p/d/<token>`, selección de tarjetas y consultas locales autorizadas por el servidor. Contratos y preparación del perímetro en [Enlaces públicos](docs/enlaces_publicos.md).
+  - **Fase 6 (#72):** PWA instalable, tablas adaptadas a tarjetas en iPhone, navegación compacta en iPad, mejoras de teclado y accesibilidad. Caché de recursos estáticos y limpieza de borradores y cachés al cerrar sesión. [PWA y accesibilidad](docs/pwa_accesibilidad.md).
+- **Verificación:** Al cierre de fase 6, 315 pruebas Vitest en 34 archivos y 16 pruebas Chromium correctas, TypeScript y build correctos, lint sin errores (15 advertencias existentes). Migraciones 0007 y 0008 verificadas sobre datos previos en PGlite. Validación de accesibilidad automatizada en escenarios de tabla y comprobación del service worker de producción.
+- **Pendientes:** Validación en iPhone/iPad físicos con Safari y VoiceOver, prueba con tres usuarios y ejecución de `repo-orden auditar` (herramienta no disponible). npm informó de 19 vulnerabilidades de dependencias. La puesta en servicio requiere las migraciones y la configuración autorizada descrita en los manuales. Trabajo local, sin push ni despliegue.
+
+---
+
 ## [2026-12-18] FT-2: decisiones protegidas declaradas por campo (snadales/LinkedIn#148)
 
 - **Intención:** Que `Aprobar`, `Omitir` y `Rehacer` del campo `decision` sean solo humanas; un token de API solo escribe `Pendiente`.

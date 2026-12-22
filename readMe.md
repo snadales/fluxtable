@@ -37,11 +37,23 @@ FluxTable implementa el modelo estructurado **Workspace ➔ Base ➔ Tabla ➔ C
 - **Motor Analítico BI Integrado:** Reemplazo nativo para Metabase con soporte para percentiles continuos (`PERCENTILE_CONT`), comparativas entre periodos (MoM/YoY), caché LRU determinista (1 ms de respuesta) y conectores de sólo lectura a Odoo 20, Voz-Service y Pimcore PIM.
 - **Almacenamiento Híbrido:** Esquema relacional estricto gestionado con Drizzle ORM combinado con columnas JSONB tipadas y vistas analíticas materializables `bi_views`.
 - **Rico Soporte Visual:** Paleta semántica de 9 colores para etiquetas y estados, formato de moneda chilena (`$ 190.000`) e internacional (`US$ 1,250.50`), fechas y formateo condicional de filas/celdas.
-- **Vistas Canónicas:** Grid virtualizado con edición en celda y teclado, Kanban interactivo con drag-and-drop, Formularios públicos de captura con validación Zod y Vista Detalle con notas Markdown (estilo Notion).
+- **Vistas Canónicas:** Grid virtualizado, Kanban, Formularios, Calendario y ficha de registro. Las vistas guardadas son compartidas por defecto y permiten filtros, orden y columnas personalizadas.
 - **Motor de Fórmulas Ligeras (`formula-lite`):** Evaluador seguro con analizador sintáctico AST propio en TypeScript (sin `eval()`) con soporte para códigos de error (`#DIV/0!`, `#REF!`, `#VALUE!`).
 - **Seguridad e Integridad:** Concurrencia optimista basada en versiones (`version`), auditoría forense (`audit_logs`), papelera con restauración y API REST dinámica asegurada con tokens Bearer y Cloudflare Zero Trust.
 - **Webhooks y Snapshots:** Disparador asíncrono de eventos HTTP a n8n (`rows.created`, `rows.updated`, `rows.deleted`) y sistema de snapshots atómicos en JSONB para respaldo y rollback instantáneo con 1 clic.
 - **Conector Nativo para n8n (`n8n-nodes-fluxtable`):** Nodo comunitario empaquetado con soporte para operaciones masivas de 1000 filas (`batchCreate`, `batchUpdate`, `batchDelete`), gestión dinámica de campos y trigger webhook.
+
+---
+
+## Rediseño UX y seguridad (2026-12-22)
+
+- **Navegación:** Rutas privadas `/t/<tabla>/v/<vista>` y `/d/<id>` con acceso por sesión, retorno tras login y enlaces persistentes. Las vistas se editan como borrador local, con guardado explícito compartido o personal. [Rutas y vistas guardadas](docs/fase_2_3_rutas_y_vistas.md).
+- **Publicación:** Enlaces de solo lectura `/p/<token>` para tablas y `/p/d/<token>` para dashboards, con caducidad opcional, regeneración y revocación. [Configuración, permisos y contratos](docs/enlaces_publicos.md).
+- **Campos:** Cambio de tipo en la columna existente con vista previa, validación y deshacer. Porcentaje como `number` con `options.format='percent'`, escala 0–100 (45 = 45 %). [Campos, permisos y adjuntos](docs/fase_1_campos_y_acceso.md).
+- **PWA:** Instalación en iPhone/iPad, tarjetas adaptativas, navegación táctil y por teclado, caché de estáticos y limpieza al cerrar sesión. [Instalación y accesibilidad](docs/pwa_accesibilidad.md).
+- **Seguridad y pruebas:** [Modelo de amenazas](docs/modelo_amenazas_ux.md), [entorno de pruebas](docs/entorno_pruebas.md) e [historial de las fases 0–6](changeLog.md).
+
+La implementación se ha verificado localmente. La puesta en servicio de las publicaciones requiere las migraciones y la preparación de infraestructura descritas en la guía de enlaces públicos.
 
 ---
 
@@ -51,28 +63,28 @@ FluxTable cuenta con una suite completa de manuales técnicos, operativos y de u
 
 | Manual / Documento | Enlace | Audiencia y Contenido |
 | :--- | :--- | :--- |
-| **🏛️ Manual de Arquitectura** | [docs/manual_arquitectura.md](file:///Users/snadales/Dev/01_Homelab/07_FluxTable/docs/manual_arquitectura.md) | Visión sistémica, microservicios, stack Next.js 14 + Drizzle + Postgres + DuckDB, aislamiento multi-tenant y diagramas Mermaid. |
-| **📖 Manual de Usuario Final** | [docs/manual_usuario.md](file:///Users/snadales/Dev/01_Homelab/07_FluxTable/docs/manual_usuario.md) | Guía paso a paso para usuarios y analistas: Workspaces, Tablas, Campos, Vistas (Grid, Kanban, Form, Calendario) y Dashboards BI. |
-| **🛠️ Manual Técnico y de Desarrollo** | [docs/manual_tecnico.md](file:///Users/snadales/Dev/01_Homelab/07_FluxTable/docs/manual_tecnico.md) | Guía para desarrolladores: estructura del código, API Routes, motor de fórmulas AST, query builder y testing con Jest/Vitest. |
-| **🗄️ Manual de Base de Datos** | [docs/manual_base_de_datos.md](file:///Users/snadales/Dev/01_Homelab/07_FluxTable/docs/manual_base_de_datos.md) | Diccionario de datos, Diagrama Entidad-Relación (ERD), índices de alto rendimiento, afinamiento Postgres y backups. |
-| **🔌 Manual de Integración y APIs** | [docs/manual_integracion.md](file:///Users/snadales/Dev/01_Homelab/07_FluxTable/docs/manual_integracion.md) | Especificación de API REST, batching masivo, webhooks salientes, nodo custom de n8n (`n8n-nodes-fluxtable`) y pools externos (Odoo/Voz/Pimcore). |
-| **🚢 Manual de Operaciones y Despliegue** | [docs/manual_operaciones_despliegue.md](file:///Users/snadales/Dev/01_Homelab/07_FluxTable/docs/manual_operaciones_despliegue.md) | Despliegue Docker en ZBook (`192.168.60.25:8097`), Cloudflare Tunnel Zero Trust (`fluxtable.yarken.cl`), secretos 1Password y Runbook de incidentes. |
-| **🛡️ Manual de Seguridad y Pentest** | [docs/manual_seguridad.md](file:///Users/snadales/Dev/01_Homelab/07_FluxTable/docs/manual_seguridad.md) | Blindaje defensivo anti-DDL/DML (HTTP 403), prevención de inyecciones SQL ($1, $2), certificación de pentest 8/8 y RBAC. |
-| **📊 Manual Especializado de BI & Analytics** | [docs/manual_bi_analytics.md](file:///Users/snadales/Dev/01_Homelab/07_FluxTable/docs/manual_bi_analytics.md) | Reemplazo de Metabase, inteligencia temporal MoM/YoY, tipos de visualizaciones Recharts, carpetas, dashboards y alertas por umbrales. |
-| **🧪 Informe de Pruebas y Pentest** | [docs/informe_pruebas_desempeno_seguridad.md](file:///Users/snadales/Dev/01_Homelab/07_FluxTable/docs/informe_pruebas_desempeno_seguridad.md) | Resultados empíricos de concurrencia (518 req/s), saturación, prueba ácida (500 queries) y telemetría de memoria RAM. |
-| **📋 Plan de Decomiso de Metabase** | [docs/plan_decomiso_metabase.md](file:///Users/snadales/Dev/01_Homelab/07_FluxTable/docs/plan_decomiso_metabase.md) | Plan de coexistencia paralela de 7 días, benchmarks de CPU/RAM (94% ahorro) y transición definitiva. |
+| **🏛️ Manual de Arquitectura** | [docs/manual_arquitectura.md](docs/manual_arquitectura.md) | Visión sistémica, microservicios, stack Next.js 15 + Drizzle + Postgres + DuckDB, aislamiento multi-tenant y diagramas Mermaid. |
+| **📖 Manual de Usuario Final** | [docs/manual_usuario.md](docs/manual_usuario.md) | Guía paso a paso para usuarios y analistas: Workspaces, Tablas, Campos, Vistas (Grid, Kanban, Form, Calendario) y Dashboards BI. |
+| **🛠️ Manual Técnico y de Desarrollo** | [docs/manual_tecnico.md](docs/manual_tecnico.md) | Guía para desarrolladores: estructura del código, API Routes, motor de fórmulas AST, query builder y testing con Vitest y Playwright. |
+| **🗄️ Manual de Base de Datos** | [docs/manual_base_de_datos.md](docs/manual_base_de_datos.md) | Diccionario de datos, Diagrama Entidad-Relación (ERD), índices de alto rendimiento, afinamiento Postgres y backups. |
+| **🔌 Manual de Integración y APIs** | [docs/manual_integracion.md](docs/manual_integracion.md) | Especificación de API REST, batching masivo, webhooks salientes, nodo custom de n8n (`n8n-nodes-fluxtable`) y pools externos (Odoo/Voz/Pimcore). |
+| **🚢 Manual de Operaciones y Despliegue** | [docs/manual_operaciones_despliegue.md](docs/manual_operaciones_despliegue.md) | Despliegue Docker en ZBook (`192.168.60.25:8097`), Cloudflare Tunnel Zero Trust (`fluxtable.yarken.cl`), secretos 1Password y Runbook de incidentes. |
+| **🛡️ Manual de Seguridad y Pentest** | [docs/manual_seguridad.md](docs/manual_seguridad.md) | Blindaje defensivo anti-DDL/DML (HTTP 403), prevención de inyecciones SQL ($1, $2), certificación de pentest 8/8 y RBAC. |
+| **📊 Manual Especializado de BI & Analytics** | [docs/manual_bi_analytics.md](docs/manual_bi_analytics.md) | Reemplazo de Metabase, inteligencia temporal MoM/YoY, tipos de visualizaciones Recharts, carpetas, dashboards y alertas por umbrales. |
+| **🧪 Informe de Pruebas y Pentest** | [docs/informe_pruebas_desempeno_seguridad.md](docs/informe_pruebas_desempeno_seguridad.md) | Resultados empíricos de concurrencia (518 req/s), saturación, prueba ácida (500 queries) y telemetría de memoria RAM. |
+| **📋 Plan de Decomiso de Metabase** | [docs/plan_decomiso_metabase.md](docs/plan_decomiso_metabase.md) | Plan de coexistencia paralela de 7 días, benchmarks de CPU/RAM (94% ahorro) y transición definitiva. |
 
 ---
 
 ## 🗺️ Índice de Referencias Adicionales
 
-- 📜 [Historial de Cambios (changeLog.md)](file:///Users/snadales/Dev/01_Homelab/07_FluxTable/changeLog.md)
-- 🔐 [Usuarios, Google OAuth, Logs y Trazabilidad (docs/authAndObservability.md)](file:///Users/snadales/Dev/01_Homelab/07_FluxTable/docs/authAndObservability.md)
-- 🔍 [Análisis de Paridad y Factibilidad de Migración (docs/migrationCheck.md)](file:///Users/snadales/Dev/01_Homelab/07_FluxTable/docs/migrationCheck.md)
-- 🎨 [Motor de Vistas, Colores y Formatos (docs/viewEngine.md)](file:///Users/snadales/Dev/01_Homelab/07_FluxTable/docs/viewEngine.md)
-- 🧮 [Motor de Fórmulas Ligeras AST (docs/formulaEngine.md)](file:///Users/snadales/Dev/01_Homelab/07_FluxTable/docs/formulaEngine.md)
-- 🌐 [Especificación de la API REST y OpenAPI (docs/apiSpec.md)](file:///Users/snadales/Dev/01_Homelab/07_FluxTable/docs/apiSpec.md)
-- 🔒 [Plantilla de Variables de Entorno (.env.example)](file:///Users/snadales/Dev/01_Homelab/07_FluxTable/.env.example)
+- 📜 [Historial de Cambios (changeLog.md)](changeLog.md)
+- 🔐 [Usuarios, Google OAuth, Logs y Trazabilidad (docs/authAndObservability.md)](docs/authAndObservability.md)
+- 🔍 [Análisis de Paridad y Factibilidad de Migración (docs/migrationCheck.md)](docs/migrationCheck.md)
+- 🎨 [Motor de Vistas, Colores y Formatos (docs/viewEngine.md)](docs/viewEngine.md)
+- 🧮 [Motor de Fórmulas Ligeras AST (docs/formulaEngine.md)](docs/formulaEngine.md)
+- 🌐 [Especificación de la API REST y OpenAPI (docs/apiSpec.md)](docs/apiSpec.md)
+- 🔒 [Plantilla de Variables de Entorno (.env.example)](.env.example)
 
 ---
 
@@ -116,17 +128,18 @@ BaserowLite opera bajo una estricta política de **convivencia en paralelo**:
 - **Baserow Clásico (Producción):** Permanece 100% activo en el puerto `:8090` (`https://baserow.yarken.cl`) atendiendo todos los flujos vigentes de Navarino Compras, n8n y Postulaciones.
 - **BaserowLite (Validación):** Se ejecuta de forma aislada en el puerto `:8097` (`http://192.168.60.25:8097`) con su propio PostgreSQL en `:5435` y almacenamiento local independiente.
 - **Sin Migración Forzada:** No se ejecutan cortes, ni migración destructiva, ni redirecciones de DNS. Ambos sistemas coexisten pacíficamente para validar a fondo la estabilidad, el rendimiento y la experiencia de usuario antes de cualquier decisión futura.
-- Guía detallada: [Plan de Convivencia en Paralelo (docs/parallelValidationPlan.md)](file:///Users/snadales/Dev/01_Homelab/07_FluxTable/docs/parallelValidationPlan.md).
+- Guía detallada: [Plan de Convivencia en Paralelo (docs/parallelValidationPlan.md)](docs/parallelValidationPlan.md).
 
 ---
 
 ## 🛡️ Permisos y Control de Acceso (RBAC)
 
 - **Roles de Espacio de Trabajo:**
-  - `owner`: Control absoluto, gestión de base de datos, facturación/configuración y borrado de workspaces.
-  - `admin`: Gestión de bases, creación de tablas y gestión de tokens API.
-  - `editor`: Creación, edición y borrado de filas en tablas permitidas.
-  - `viewer`: Solo lectura de registros y vistas.
+  - `owner`: Administración del workspace y de sus propietarios, con protección del último owner.
+  - `admin`: Administración de miembros (excepto owner), bases, tablas, campos, webhooks, snapshots y auditoría.
+  - `editor`: Edición de registros, creación y edición de campos y gestión de vistas compartidas. Puede publicar enlaces con sesión humana y los permisos del recurso.
+  - `viewer`: Lectura y exportación, borradores locales y vistas personales.
+- Los roles de workspace, globales y de dashboard tienen ámbitos independientes. Véase la [matriz de roles](docs/modelo_amenazas_ux.md).
 - **Tokens de Base de Datos:**
   - Compatibilidad total con la cabecera `Authorization: Token <TOKEN>` de Baserow.
   - Permisos granulares por tabla (`read`, `write`, `admin`).
@@ -172,7 +185,7 @@ BaserowLite permite gestionar programáticamente todas las bases, tablas, column
 - `GET /api/database/fields/table/:tableId`: Lista los campos tipados de la tabla ordenados.
 - `POST /api/database/fields/table/:tableId`: Crea una nueva columna (`text`, `number`, `currency`, `date`, `select`, `rating`, `progress`, `boolean`).
 - `GET /api/database/fields/:fieldId`: Obtiene la definición y opciones de un campo.
-- `PATCH /api/database/fields/:fieldId`: Actualiza nombre, opciones o ancho de la columna.
+- `PATCH /api/database/fields/:fieldId`: Actualiza los metadatos de la columna. El cambio de tipo o formato porcentaje usa el [contrato de conversión](docs/fase_1_campos_y_acceso.md), también disponible mediante POST a `/api/database/fields/:fieldId/convert`.
 - `DELETE /api/database/fields/:fieldId`: Soft-delete del campo.
 
 ### 3. Operaciones de Registros y Lotes / Batch (`/api/database/rows`)
@@ -185,7 +198,7 @@ BaserowLite permite gestionar programáticamente todas las bases, tablas, column
 - `DELETE /api/database/rows/table/:tableId/batch`: Eliminación masiva hacia la papelera (`{ items: [id1, id2, ...] }`).
 
 ### 4. Calendario RFC 5545 e iCal Feed (`/api/v1/calendar/ical`)
-- `GET /api/v1/calendar/ical?tableId=:id&dateField=:field`: Genera un feed `.ics` estándar RFC 5545 para suscripción directa en Apple Calendar (`webcal://`), Google Calendar o Microsoft Outlook.
+- `GET /api/v1/calendar/ical?tableId=:id&dateField=:field`: Genera un feed privado `.ics` estándar RFC 5545 con sesión o token API con lectura de la tabla.
 
 ### 5. Sesión, Tokens y Papelera
 - `GET /api/v1/auth/me`: Detecta usuario autenticado y sesión Zero Trust Cloudflare Access.
@@ -197,7 +210,7 @@ BaserowLite permite gestionar programáticamente todas las bases, tablas, column
 
 ## 🧪 Pruebas Automatizadas y Cobertura
 
-Para ejecutar la batería completa de 68 pruebas unitarias y de integración:
+Para ejecutar las pruebas unitarias y de integración, véase el [entorno de pruebas](docs/entorno_pruebas.md), incluido el wrapper Node obligatorio en ZBook y las pruebas de navegador:
 ```bash
 npm test
 ```

@@ -35,7 +35,11 @@ FluxTable está construido bajo un enfoque moderno full-stack en TypeScript sobr
 │   │   ├── business/                 # Catálogo estructurado de activos (/catalog)
 │   │   ├── database/                 # Tablas, campos, filas, bases, webhooks, snapshots
 │   │   ├── health/                   # Endpoint de telemetría y health check
-│   │   └── v1/                       # APIs públicas de attachments, audit-logs, calendar ical
+│   │   ├── public/                   # Lecturas mediante token de publicación
+│   │   └── v1/                       # Adjuntos privados, auditoría, calendario iCal
+│   ├── t/                            # Rutas persistentes de tablas y vistas
+│   ├── d/                            # Rutas persistentes de dashboards
+│   ├── p/                            # Páginas de publicación de tablas y dashboards
 │   ├── login/                        # Pantalla de inicio de sesión Cobalto
 │   ├── globals.css                   # Variables CSS y estilos base del Brandbook
 │   ├── layout.tsx                    # Root Layout con fuentes Manrope y JetBrains Mono
@@ -87,7 +91,7 @@ FluxTable está construido bajo un enfoque moderno full-stack en TypeScript sobr
 
 ## 3. Endpoints Principales de la API
 
-Todos los endpoints requieren autenticación mediante cookie de sesión o encabezado `Authorization: Token <DATABASE_TOKEN>`:
+Los endpoints privados requieren autenticación mediante cookie de sesión o encabezado `Authorization: Token <DATABASE_TOKEN>` y permisos sobre el recurso. Las operaciones de lectura por token público y su gestión autenticada se documentan en [Enlaces públicos](enlaces_publicos.md).
 
 ### 3.1. Operaciones de Tablas y Filas (`/api/v1/database/*`)
 - `GET /api/v1/database/tables/{tableId}/rows`: Retorna los registros de una tabla con soporte para paginación (`page`, `size`), ordenamiento (`sort`) y filtros (`filter`).
@@ -148,12 +152,12 @@ const resultado = evaluateFormula(formula, context); // 1685
 
 FluxTable dispone de dos capas de validación automatizada:
 
-### 5.1. Pruebas Unitarias e Integración (TypeScript / Jest)
+### 5.1. Pruebas Unitarias e Integración (TypeScript / Vitest)
 Ejecutan la verificación de modelos Drizzle, validación de esquemas, endpoints de API y lógica de fórmulas.
 ```bash
 # Ejecución en el entorno local
 npm test
-# Salida esperada: 58 tests pasando exitosamente
+# La cantidad de pruebas evoluciona con el proyecto
 ```
 
 ### 5.2. Suite de Estrés, Concurrencia y Pentest (`scripts/bi_stress_security_suite.py`)
@@ -198,3 +202,10 @@ npm run db:push
 npm run dev
 # Abrir http://localhost:3000
 ```
+
+## 7. Desarrollo y verificación del rediseño UX
+
+- [Rutas y vistas guardadas](fase_2_3_rutas_y_vistas.md) documenta navegación, configuración, versiones y persistencia.
+- [Campos y acceso](fase_1_campos_y_acceso.md) y [Enlaces públicos](enlaces_publicos.md) describen los contratos de servidor.
+- [PWA y accesibilidad](pwa_accesibilidad.md) recoge el comportamiento de caché y las pruebas en dispositivos.
+- [Entorno de pruebas](entorno_pruebas.md) recoge los comandos vigentes de Vitest, PGlite, TypeScript, lint, build y Playwright/axe. En ZBook se usa el wrapper `nd` desde el worktree autorizado.

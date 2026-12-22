@@ -51,7 +51,7 @@ Durante el período de convivencia en paralelo, se evaluarán rigurosamente las 
 
 ### Dimensión A: Experiencia de Usuario y Ergonomía (UI/UX)
 - [ ] **Navegación por Teclado:** Flechas de dirección, `Enter` para editar celda, `Tab` para siguiente columna, `Escape` para cancelar edición sin ratón.
-- [ ] **Vistas Alternativas:** Conmutación instantánea entre Grid (tabular), Kanban (agrupación por selects y tarjetas arrastrables) y Formulario público.
+- [ ] **Vistas Alternativas:** Conmutación instantánea entre Grid (tabular), Kanban (agrupación por selects y tarjetas arrastrables) y Formulario autenticado. Validación de [enlaces públicos de solo lectura](enlaces_publicos.md).
 - [ ] **Detalle y Documentación:** Edición de bloques de notas Markdown estilo Notion en el Drawer lateral de cada registro.
 - [ ] **Formateo y Monedas:** Verificación visual de moneda chilena (`$ 190.000`) y dólares (`US$ 1,250.50`), sin decimales artificiales ni pérdida de precisión.
 

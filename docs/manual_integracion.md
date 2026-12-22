@@ -188,3 +188,7 @@ FluxTable incluye pools de conexión gestionados en `lib/bi/analytics/pool-manag
 | **Pimcore PIM** | MariaDB | `pimcore-db-1` | 3306 | `op://IA/FluxTable/bi_pimcore_ro_password` |
 
 *Nota de Seguridad:* Todas las conexiones externas utilizan usuarios dedicados con privilegios exclusivos `SELECT` sobre esquemas específicos, imposibilitando cualquier alteración en las bases de datos de producción.
+
+## 7. Contratos del rediseño UX
+
+Consulta [Campos y acceso](fase_1_campos_y_acceso.md) para conversiones, adjuntos firmados y la lista de destinos HTTPS de webhooks. La [guía de vistas guardadas](fase_2_3_rutas_y_vistas.md#contrato-de-persistencia-y-api) describe los contratos de configuración y concurrencia. Las rutas de publicación de tablas y dashboards tienen sus propios contratos en [Enlaces públicos](enlaces_publicos.md).

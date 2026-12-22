@@ -6,7 +6,7 @@
 2. Pulsa Compartir y elige «Añadir a pantalla de inicio».
 3. Confirma «Añadir» y abre el icono de FluxTable.
 
-El manifest declara el modo autónomo y se proporciona un icono de inicio de 180 px para iOS. Si el perímetro de acceso vuelve a solicitar autenticación desde el icono, inicia sesión allí: Safari y la aplicación instalada pueden mantener sesiones separadas. Los enlaces persistentes son URLs normales, y el sistema operativo decide dónde abrirlas.
+El manifest declara el modo autónomo y se proporciona un icono de inicio de 180 px para iOS. Si el perímetro de acceso vuelve a solicitar autenticación desde el icono, inicia sesión allí: Safari y la aplicación instalada pueden mantener sesiones separadas. Los [enlaces persistentes](fase_2_3_rutas_y_vistas.md) son URLs normales, y el sistema operativo decide dónde abrirlas.
 
 La aplicación requiere conexión para leer y editar datos. El service worker de producción guarda únicamente recursos estáticos inmutables propios. Las peticiones a APIs, documentos, páginas públicas y adjuntos pasan por red. Al cerrar sesión se eliminan los borradores de vistas y Cache Storage antes de salir.
 

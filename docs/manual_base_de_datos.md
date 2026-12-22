@@ -144,7 +144,7 @@ Especifica las columnas, tipos y configuraciones de datos de una tabla.
 - `table_id` (`uuid`, FK -> `tables.id` ON DELETE CASCADE): Tabla a la que pertenece.
 - `name` (`varchar(255)`, NOT NULL): Nombre visible de la columna.
 - `type` (`varchar(50)`, NOT NULL): Tipo de dato (`text`, `number`, `boolean`, `date`, `single_select`, `multiple_select`, `link_row`, `formula`, `file`).
-- `config` (`jsonb`): Configuración específica (opciones de selección, formato numérico, fórmula matemática o tabla foránea vinculada).
+- `options` (`jsonb`): Configuración específica (opciones de selección, formato numérico, fórmula matemática o tabla foránea vinculada). El formato porcentual y el cambio de tipo conservando el campo se describen en [Campos y acceso](fase_1_campos_y_acceso.md#convertir-una-columna).
 - `order` (`integer`, DEFAULT 0): Posición de la columna en la vista de cuadrícula.
 
 ### 3.5. Tabla: `views`
@@ -153,7 +153,10 @@ Guarda las perspectivas de visualización creadas por los usuarios.
 - `table_id` (`uuid`, FK -> `tables.id` ON DELETE CASCADE): Tabla asociada.
 - `name` (`varchar(255)`, NOT NULL): Nombre de la vista (ej: *Facturas Pendientes*).
 - `type` (`varchar(50)`, NOT NULL): Tipo de vista (`grid`, `kanban`, `form`, `calendar`).
-- `config` (`jsonb`): Opciones de visualización (ancho de columnas, campo de agrupación para Kanban, visibilidad de campos en formulario).
+- `config` (`jsonb`): Configuración versionada de visualización.
+- Desde la migración `0007_shared_views`, las vistas compartidas y personales tienen ámbito, propietario cuando corresponde, bloqueo y control de versión. Véase el [modelo de datos actualizado](dataModel.md#configuración-de-vistas-y-enlaces-públicos).
+
+La publicación usa la tabla `public_links` de la migración `0008_public_links`. El [modelo de datos](dataModel.md#configuración-de-vistas-y-enlaces-públicos) y la [guía de enlaces públicos](enlaces_publicos.md) describen persistencia y contratos.
 
 ### 3.6. Tabla: `rows`
 Almacén central de datos de los registros de las tablas.
