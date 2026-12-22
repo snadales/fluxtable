@@ -100,13 +100,13 @@ function LinkDialog({ id, name, modified, dashboard, close }: Props & { close: (
         <button onClick={() => dialog.current?.close()} className="text-accent">Cerrar</button>
       </header>
       <p className="py-2">{dashboard
-        ? 'Cualquiera con el enlace podrá ver los resultados y sus actualizaciones. Revisa las tarjetas y sus tablas antes de publicar.'
+        ? 'Cualquiera con el enlace podrá ver los resultados y sus actualizaciones. Solo se aplican los filtros guardados en cada tarjeta. El rango de fechas y los filtros temporales del dashboard quedan fuera.'
         : 'Cualquiera con el enlace podrá leer la vista guardada y sus cambios futuros.'}</p>
       {modified && <p className="rounded-lg bg-warn-tint p-2">Los cambios del borrador no se publican. Guárdalos antes de compartir.</p>}
       {!catalog && !message && <p>Cargando enlaces…</p>}
       {catalog && items && <fieldset disabled={busy}>
         {'cards' in catalog && <p className="footnote">
-          Solo se publican datos locales (local_baserow). Si cambia la consulta, la tarjeta dejará de mostrarse.
+          Elige hasta 100 tarjetas locales (local_baserow). Si cambia la consulta, la tarjeta dejará de mostrarse.
           {catalog.excluded > 0 && ' Tarjetas excluidas por su fuente o configuración: ' + catalog.excluded + '.'}
         </p>}
         <details open={dashboard} className="my-2 rounded-lg border border-line px-3">
@@ -114,6 +114,7 @@ function LinkDialog({ id, name, modified, dashboard, close }: Props & { close: (
           <div className="max-h-44 overflow-y-auto">
             {items.map(f => <label className="flex min-h-11 items-center gap-2" key={f.id}>
               <input type="checkbox" checked={selected.includes(f.id)}
+                disabled={dashboard && selected.length >= 100 && !selected.includes(f.id)}
                 onChange={e => setSelected(e.target.checked ? [...selected, f.id] : selected.filter(key => key !== f.id))} />
               <span>{f.name}{'table' in f && <span className="block text-xs text-ink-2">{f.table}</span>}</span>
             </label>)}

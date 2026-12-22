@@ -45,6 +45,7 @@ test('publica solo las tarjetas elegidas y permite revocar desde el dashboard', 
   const dialog = page.getByRole('dialog');
   const create = dialog.getByRole('button', { name: 'Crear enlace público' });
   await expect(create).toBeDisabled();
+  await expect(dialog.getByText(/Solo se aplican los filtros guardados/)).toBeVisible();
   await dialog.getByRole('checkbox', { name: /Facturación.*Pedidos/ }).check();
   await dialog.getByLabel('Caducidad').selectOption('7');
   await create.click();
