@@ -1,5 +1,6 @@
 'use client';
 
+import { PublicLinks } from './public-links';
 import { useState } from 'react';
 import type { useSavedGridViews } from './use-saved-grid-views';
 
@@ -69,6 +70,7 @@ export function ViewActions({ grid, canEdit, menu, close }: Props) {
         {view.updatedAt && <span className="block">Editada por {view.editorName ?? 'el equipo'} {editedAt(view.updatedAt)}</span>}
       </p>}
       {saveAs}
+      {view && !personal && canEdit && <PublicLinks key={view.id} id={view.id} name={view.name} modified={grid.modified || conflict} />}
       {view && <>
         <button onClick={() => create(personal || !canEdit ? 'personal' : 'shared', true)}>Duplicar vista guardada</button>
         {editable && <button onClick={() => {

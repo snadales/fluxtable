@@ -14,6 +14,16 @@ for (const role of ['editor', 'viewer']) {
       if (origin !== baseURL) return route.abort();
       if (request.isNavigationRequest()) return route.continue({ url: baseURL + '/' });
       if (!pathname.startsWith('/api/')) return route.continue();
+      if (pathname === '/api/database/views/ventas/public') {
+        const fields = [{ id: 'cliente', name: 'Cliente' }, { id: 'importe', name: 'Importe' }];
+        if (request.method() === 'GET') return route.fulfill({ json: { fields, links: [], updatedAt, attachmentsReady: true } });
+        if (request.method() === 'DELETE') return route.fulfill({ status: 204 });
+        const settings = request.postDataJSON();
+        expect(settings).toEqual({ fieldIds: ['cliente'], allowAttachments: true, allowExport: false,
+          showSearch: true, expiresInDays: 7, updatedAt });
+        return route.fulfill({ status: 201, json: { url: '/p/simulado', link: { id: 'uno', createdAt: updatedAt,
+          settings, hits: 0, csvDownloads: 0, attachmentDownloads: 0 } } });
+      }
       if (pathname.startsWith('/api/database/views/') && request.method() !== 'GET') {
         writes.push(request.method());
         const body = request.postDataJSON();
@@ -49,6 +59,25 @@ for (const role of ['editor', 'viewer']) {
     await page.goto('/t/865');
     await expect(page).toHaveURL(/\/v\/ventas$/);
     await expect(page.getByText('Vista modificada')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Ventas', exact: true }).click();
+    const links = page.getByRole('button', { name: 'Enlaces públicos' });
+    if (role === 'viewer') {
+      await expect(links).toHaveCount(0);
+    } else {
+      await links.click();
+      const dialog = page.getByRole('dialog');
+      await dialog.getByText('Columnas visibles', { exact: false }).click();
+      await dialog.getByLabel('Importe').uncheck();
+      await dialog.getByLabel('Permitir exportar CSV').uncheck();
+      await dialog.getByLabel('Caducidad').selectOption('7');
+      await dialog.getByText('Crear enlace público').click();
+      await expect(dialog.getByLabel('Enlace público', { exact: true })).toHaveValue(baseURL + '/p/simulado');
+      page.once('dialog', prompt => prompt.accept());
+      await dialog.getByText('Revocar', { exact: true }).click();
+      await expect(dialog.getByText('Enlace revocado.')).toBeVisible();
+      await dialog.getByText('Cerrar', { exact: true }).click();
+    }
+    await page.keyboard.press('Escape');
     await page.getByRole('button', { name: 'Filtro', exact: true }).click();
     await page.getByText('Añadir condición').click();
     await page.getByPlaceholder('Valor...').fill('Mar');
