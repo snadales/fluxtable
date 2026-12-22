@@ -1,10 +1,11 @@
-import { and, asc, eq, gt, isNull, or, sql } from 'drizzle-orm';
+import { and, asc, eq, isNull } from 'drizzle-orm';
 import { z } from 'zod';
 import { db, schema } from '@/db';
 import { emptyConfig, gridViewConfig, normalizeConfig } from '@/lib/grid-view-config';
 import { mapViewFields } from '@/lib/grid-query';
+import { activeLink } from './links';
 
-const { publicLinks: links, fields } = schema;
+const { fields } = schema;
 export const switches = z.object({
   allowExport: z.boolean(), allowAttachments: z.boolean(), showSearch: z.boolean(),
 });
@@ -12,15 +13,8 @@ export const linkSettings = switches.extend({
   fieldIds: z.array(z.string().uuid()).min(1).max(1000),
 }).strict();
 
-export const activeViewLink = () => and(eq(links.kind, 'view'), isNull(links.revokedAt),
-  or(isNull(links.expiresAt), gt(links.expiresAt, sql`clock_timestamp()`)));
-
-export const publicHeaders = {
-  'Cache-Control': 'private, no-store',
-  'X-Robots-Tag': 'noindex, nofollow',
-  'Referrer-Policy': 'no-referrer',
-  'X-Content-Type-Options': 'nosniff',
-};
+export const activeViewLink = () => activeLink('view');
+export { publicHeaders } from './links';
 
 export type Field = typeof fields.$inferSelect;
 export function sensitive(field: Field) {

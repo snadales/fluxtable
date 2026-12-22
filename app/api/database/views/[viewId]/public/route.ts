@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { issueToken } from '@/lib/public/links';
 import { and, desc, eq, sql } from 'drizzle-orm';
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
@@ -54,8 +54,7 @@ async function manage(req: NextRequest, { params }: Context) {
     return revoked ? new NextResponse(null, { status: 204, headers: publicHeaders }) : missing();
   }
 
-  const token = randomBytes(32).toString('base64url');
-  const tokenHash = createHash('sha256').update(token).digest('hex');
+  const { token, tokenHash } = issueToken();
   const url = '/p/' + token;
   if (selected.success) {
     // Rotación atómica: también invalida las firmas emitidas para el token anterior.

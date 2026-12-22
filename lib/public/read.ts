@@ -1,3 +1,4 @@
+import { acquireLink } from './links';
 import { resolveRelations } from './relations';
 import { createHash } from 'node:crypto';
 import { and, asc, eq, inArray, isNull, sql, type SQL } from 'drizzle-orm';
@@ -11,20 +12,12 @@ import { activeViewLink, linkSettings, viewDefinition, type Field } from './view
 
 const { publicLinks: links, tables, bases, workspaces, views, records, recordAttachments: attachments } = schema;
 const maxRows = 5000;
-const limit = 120;
 const missing = { status: 404 } as const;
 
-// Una sola ventana por enlace, compartida entre procesos, página, API y descargas.
 async function acquire(identifier: SQL) {
-  const reset = sql`${links.windowStart} <= clock_timestamp() - interval '1 minute'`;
-  const [link] = await db.update(links).set({
-    windowStart: sql`case when ${reset} then clock_timestamp() else ${links.windowStart} end`,
-    windowHits: sql`case when ${reset} then 1 else least(${links.windowHits} + 1, ${limit + 1}) end`,
-    lastUsedAt: sql`clock_timestamp()`,
-    hits: sql`${links.hits} + 1`,
-  }).where(and(identifier, activeViewLink())).returning();
-  if (!link) return missing;
-  if (link.windowHits > limit) return { status: 429 } as const;
+  const result = await acquireLink('view', identifier);
+  if (result.status !== 200) return result;
+  const { link } = result;
   const options = linkSettings.safeParse(link.settings);
   if (!options.success) return missing;
   const [view] = await db.select({ name: views.name, tableId: views.tableId, config: views.config, workspaceId: bases.workspaceId })
