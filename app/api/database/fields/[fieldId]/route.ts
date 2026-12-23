@@ -3,7 +3,7 @@ import { convertColumn } from '@/lib/convert-column';
 import { NextRequest, NextResponse } from 'next/server';
 import { db, schema } from '@/db';
 import { authorizeTable } from '@/lib/auth/database-access';
-import { fieldPolicy } from '@/lib/record-policy';
+import { decidedTextFields, fieldPolicy } from '@/lib/record-policy';
 import { eq, and, isNull } from 'drizzle-orm';
 
 interface RouteContext {
@@ -72,6 +72,17 @@ export async function PATCH(req: NextRequest, context: RouteContext) {
         where: and(eq(schema.fields.tableId, field.tableId), eq(schema.fields.name, name), isNull(schema.fields.deletedAt)),
       });
       if (protectedField?.protegido) return NextResponse.json({ error: 'HUMAN_FIELD_REQUIRED' }, { status: 403 });
+    }
+
+    // En una tabla con decisiones humanas, renombrar el texto decidido desligaría la aprobación de su contenido.
+    if (access.actor.actorType !== 'user' && name !== undefined && name !== field.name &&
+        (decidedTextFields.includes(field.name) || decidedTextFields.includes(name))) {
+      const siblings = await db.query.fields.findMany({
+        where: and(eq(schema.fields.tableId, field.tableId), isNull(schema.fields.deletedAt)),
+      });
+      if (siblings.some((sibling) => sibling.protegido)) {
+        return NextResponse.json({ error: 'HUMAN_FIELD_REQUIRED' }, { status: 403 });
+      }
     }
 
     const [updated] = await db

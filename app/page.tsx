@@ -4,6 +4,7 @@ import { dashboardPath, dashboardTab, navigate } from '@/lib/navigation';
 import { gridPath, readFilters, fitsLink } from '@/lib/grid-navigation';
 import { mobileGesture } from '@/lib/mobile-gestures';
 import { MobileRecords, RecordField } from '@/components/grid/mobile-records';
+import { decidedTextFields } from '@/lib/decided-text-fields';
 import { QuickNavigation } from '@/components/grid/quick-navigation';
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { DataGrid, ColumnDef, RowData } from '@/components/grid/data-grid';
@@ -507,6 +508,7 @@ export default function HomePage() {
           };
         });
         setRows(mappedRows);
+        return mappedRows;
       } else if (request === dataRequest.current) {
         setLoadError(true);
       }
@@ -953,8 +955,13 @@ export default function HomePage() {
   };
 
   // 2. Manejo de actualización de celdas con guardado asíncrono
-  const handleCellChange = async (rowId: string, colId: string, newValue: any) => {
+  // `visto` es la fila tal como se mostraba al decidir (el panel de detalle guarda su propia copia).
+  const handleCellChange = async (rowId: string, colId: string, newValue: any,
+    visto = rows.find((r) => r.id === rowId)) => {
     if (!canEdit) return;
+    const textosVistos = columns.some((c) => c.id === colId && c.protegido)
+      ? Object.fromEntries(decidedTextFields.map((name) => [name, visto?.data[name]]))
+      : undefined;
     // Optimistic UI update
     setRows((prev) =>
       prev.map((r) => {
@@ -980,7 +987,7 @@ export default function HomePage() {
       const patchRes = await fetch(`/api/database/rows/table/${currentTableId}/${rowId}?user_field_names=true`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ [colId]: newValue }),
+        body: JSON.stringify({ [colId]: newValue, textos_vistos: textosVistos }),
       });
       if (patchRes.ok) {
         // El servidor puede reiniciar campos protegidos (p. ej. la aprobación al editar el texto).
@@ -994,6 +1001,13 @@ export default function HomePage() {
         setSyncStatus('saved');
       } else {
         setSyncStatus('error');
+        if (patchRes.status === 409) {
+          const { error, message } = await patchRes.json().catch(() => ({}));
+          // Lo mostrado quedó atrás: se recarga para que la persona decida sobre lo vigente.
+          const fresh = (await loadData())?.find((r) => r.id === rowId);
+          if (fresh) setSelectedRecord((prev) => (prev?.id === rowId ? fresh : prev));
+          if (error === 'SEEN_TEXT_MISMATCH') window.alert(message);
+        }
       }
     } catch (e) {
       console.error('Error guardando celda:', e);
@@ -2354,8 +2368,8 @@ export default function HomePage() {
             })()}
 
             {isPhone && canEdit && <div className="space-y-4">
-              {columns.filter(c => c.type !== 'formula').map(c => <RecordField key={selectedRecord.id + ':' + c.id}
-                column={c} value={selectedRecord.data[c.id]} save={value => handleCellChange(selectedRecord.id, c.id, value)} />)}
+              {columns.filter(c => c.type !== 'formula').map(c => <RecordField key={selectedRecord.id + ':' + c.id + ':' + String(selectedRecord.data[c.id])}
+                column={c} value={selectedRecord.data[c.id]} save={value => handleCellChange(selectedRecord.id, c.id, value, selectedRecord)} />)}
             </div>}
             <div className="space-y-2.5 text-xs">
               {columns.filter(c => !isPhone || !canEdit || c.type === "formula" || extractImageUrls(selectedRecord.data[c.id], c.name).length > 0 || isWebUrl(selectedRecord.data[c.id])).map((c: any) => {

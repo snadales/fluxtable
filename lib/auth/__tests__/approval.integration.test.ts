@@ -8,6 +8,9 @@ import { PATCH as patchRow } from '@/app/api/database/rows/table/[tableId]/[rowI
 import { PATCH as patchBatch, POST as createBatch } from '@/app/api/database/rows/table/[tableId]/batch/route';
 import { GET as listRows, POST as createRow } from '@/app/api/database/rows/table/[tableId]/route';
 import { POST as restoreTrash } from '@/app/api/v1/trash/[id]/restore/route';
+import { GET as getRow } from '@/app/api/database/rows/table/[tableId]/[rowId]/route';
+import { GET as getDecisions } from '@/app/api/database/rows/table/[tableId]/[rowId]/decisions/route';
+import { PATCH as patchField } from '@/app/api/database/fields/[fieldId]/route';
 import { middleware } from '@/middleware';
 
 const state = vi.hoisted(() => ({ db: null as any }));
@@ -34,6 +37,7 @@ function request(method: string, suffix: string, headers: Record<string, string>
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
 }
+const visto = { textos_vistos: { texto_final: 'Borrador sintético' } };
 const rowContext = () => ({ params: Promise.resolve({ tableId, rowId }) });
 const batchContext = () => ({ params: Promise.resolve({ tableId }) });
 
@@ -120,9 +124,9 @@ describe('aprobación protegida de FluxTable', () => {
 
   it.each(['opt_aprobar', 'opt_omitir', 'opt_rehacer'])('permite a la sesión humana escribir %s y audita al usuario', async (id) => {
     const human = { cookie: 'fluxtable_session=sesion-valida' };
-    expect((await patchRow(request('PATCH', `/${rowId}`, human, { decision: id }), rowContext())).status).toBe(200);
+    expect((await patchRow(request('PATCH', `/${rowId}`, human, { decision: id, ...visto }), rowContext())).status).toBe(200);
     expect((await readRow())?.data[decisionId]).toBe(id);
-    const batch = request('PATCH', '/batch', human, { items: [{ id: rowId, decision: id }] });
+    const batch = request('PATCH', '/batch', human, { items: [{ id: rowId, decision: id, ...visto }] });
     expect((await patchBatch(batch, batchContext())).status).toBe(200);
     const logs = await testDb.db.query.auditLogs.findMany();
     expect(logs.length).toBeGreaterThan(0);
@@ -188,7 +192,7 @@ describe('aprobación protegida de FluxTable', () => {
   it('audita el usuario verificado e invalida si un token edita el texto', async () => {
     const approved = request('PATCH', '/batch', {
       cookie: 'fluxtable_session=sesion-valida', 'x-agent-client': 'n8n',
-    }, { items: [{ id: rowId, decision: 'opt_aprobar' }] });
+    }, { items: [{ id: rowId, decision: 'opt_aprobar', ...visto }] });
     expect((await patchBatch(approved, batchContext())).status).toBe(200);
     const [audit] = await testDb.db.query.auditLogs.findMany();
     expect(audit).toMatchObject({ actorType: 'user', actorId: userId });
@@ -250,4 +254,109 @@ it('restaura una fila antes aprobada con la decisión Pendiente', async () => {
   expect(row?.deletedAt).toBeNull();
   expect(row?.data[decisionId]).toBe('Pendiente');
   expect(await testDb.db.query.auditLogs.findFirst()).toMatchObject({ actorId: userId, action: 'restore' });
+});
+
+describe('la decisión queda atada al texto visto', () => {
+  const human = { cookie: 'fluxtable_session=sesion-valida' };
+  const tokenEdits = async () => expect((await patchRow(
+    request('PATCH', `/${rowId}`, { authorization: `Token ${apiKey}` }, { texto_final: 'Cambiado por el token' }),
+    rowContext())).status).toBe(200);
+
+  it.each([
+    ['el texto cambió tras cargar la fila', visto],
+    ['no informa el texto visto', {}],
+    ['textos_vistos no trae el campo', { textos_vistos: {} }],
+  ])('rechaza con 409 en fila y lote si %s', async (_, seen) => {
+    await tokenEdits();
+    await testDb.db.delete(schema.auditLogs);
+    const single = await patchRow(request('PATCH', `/${rowId}`, human, { decision: 'opt_aprobar', ...seen }), rowContext());
+    const batch = await patchBatch(request('PATCH', '/batch', human,
+      { items: [{ id: rowId, decision: 'Aprobar', ...seen }] }), batchContext());
+    for (const res of [single, batch]) {
+      expect(res.status).toBe(409);
+      expect(await res.json()).toMatchObject({ error: 'SEEN_TEXT_MISMATCH' });
+    }
+    expect((await readRow())?.data[decisionId]).toBe('Pendiente');
+    expect(await testDb.db.query.auditLogs.findMany()).toEqual([]);
+  });
+
+  it('acepta al volver a decidir con el texto vigente y no guarda textos_vistos', async () => {
+    await tokenEdits();
+    const body = { decision: 'opt_aprobar', textos_vistos: { texto_final: 'Cambiado por el token' } };
+    expect((await patchRow(request('PATCH', `/${rowId}`, human, body), rowContext())).status).toBe(200);
+    expect((await readRow())?.data).toEqual({ [decisionId]: 'opt_aprobar', [textId]: 'Cambiado por el token' });
+  });
+});
+
+describe('lectura de quién decidió', () => {
+  const human = { cookie: 'fluxtable_session=sesion-valida' };
+  const token = { authorization: `Token ${apiKey}` };
+  const sha = (text: string) => createHash('sha256').update(text).digest('hex');
+  const patch = async (headers: Record<string, string>, body: unknown) =>
+    expect((await patchRow(request('PATCH', `/${rowId}`, headers, body), rowContext())).status).toBe(200);
+  const read = async (headers: Record<string, string> = { authorization: `Token ${roKey}` }) => {
+    const res = await getDecisions(request('GET', `/${rowId}/decisions`, headers), rowContext());
+    expect(res.status).toBe(200);
+    return res.json();
+  };
+
+  it('el token no puede falsificar _actor_lineage, pero este es de la fila y no de la decisión', async () => {
+    await patch(human, { decision: 'opt_aprobar', ...visto });
+    const forged = { updatedBy: { actor: 'human', name: 'Cuenta de prueba', timestamp: '2026-01-01T00:00:00Z' } };
+    await patch({ ...token, 'x-agent-client': 'human' }, { _actor_lineage: forged, actorLineage: forged });
+    const one = await (await getRow(request('GET', `/${rowId}`, token), rowContext())).json();
+    const list = await (await listRows(request('GET', '', token), batchContext())).json();
+    for (const row of [one, list.results[0]]) {
+      expect(row._actor_lineage.updatedBy.actor).not.toBe('human');
+      expect(row._actor_lineage.updatedBy.name).not.toBe('Cuenta de prueba');
+    }
+    // La última escritura fue del token, aunque la decisión sigue siendo humana.
+    expect((await read()).decisions[0]).toMatchObject({ actorType: 'user', vigente: true });
+  });
+
+  it('confirma la aprobación humana vigente y la huella del texto, sin textos ni correos', async () => {
+    await patch(token, { texto_final: 'Texto aprobado' });
+    await patch(human, { decision: 'opt_aprobar', textos_vistos: { texto_final: 'Texto aprobado' } });
+    const body = await read();
+    expect(body).toMatchObject({
+      recordId: rowId,
+      decisions: [{ field: 'decision', value: 'Aprobar', actorType: 'user', actorId: userId, vigente: true }],
+      textos: { texto_final: { sha256: sha('Texto aprobado') } },
+    });
+    expect(JSON.stringify(body)).not.toMatch(/Texto aprobado|control@example/);
+  });
+
+  it('no da por vigente una decisión sin auditoría', async () => {
+    await testDb.db.update(schema.records).set({ data: { [decisionId]: 'opt_aprobar', [textId]: 'x' } })
+      .where(eq(schema.records.id, rowId));
+    expect((await read()).decisions[0]).toMatchObject({ actorType: null, vigente: false });
+  });
+
+  it.each([['token', token], ['humano', human]] as const)('caduca si el texto lo cambia un %s', async (_, headers) => {
+    await patch(human, { decision: 'opt_aprobar', ...visto });
+    await patch(headers, { texto_final: 'Otro' });
+    expect((await read()).decisions[0]).toMatchObject({ value: 'Pendiente', vigente: false });
+  });
+
+  it('caduca ante un cambio de texto sin reinicio o sin auditoría', async () => {
+    await patch(human, { decision: 'opt_aprobar', texto_final: 'Visto' });
+    await testDb.db.update(schema.records).set({ data: { [decisionId]: 'opt_aprobar', [textId]: 'Alterado' } })
+      .where(eq(schema.records.id, rowId));
+    expect((await read()).decisions[0]).toMatchObject({ value: 'Aprobar', vigente: false });
+  });
+
+  it('impide al token renombrar el texto decidido', async () => {
+    const rename = (headers: Record<string, string>) => patchField(
+      new NextRequest(`http://localhost/api/database/fields/${textId}`, {
+        method: 'PATCH', headers: { 'content-type': 'application/json', ...headers },
+        body: JSON.stringify({ name: 'otro_nombre' }),
+      }), { params: Promise.resolve({ fieldId: textId }) });
+    expect((await rename(token)).status).toBe(403);
+  });
+
+  it('exige acceso a la tabla y no revela filas inexistentes', async () => {
+    expect((await getDecisions(request('GET', `/${rowId}/decisions`, {}), rowContext())).status).toBe(401);
+    const other = { params: Promise.resolve({ tableId, rowId: userId }) };
+    expect((await getDecisions(request('GET', `/${userId}/decisions`, token), other)).status).toBe(404);
+  });
 });
