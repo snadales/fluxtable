@@ -6,7 +6,7 @@
 
 - **Intención:** Que un servicio con token compruebe que una aprobación es humana y vigente, sin acceso a la auditoría.
 - **Cambios:** `GET /api/database/rows/table/{tableId}/{rowId}/decisions` (lectura de la tabla): por campo protegido, valor, tipo e id del actor del último cambio, fecha, `vigente` y sha256 de `texto_final`/`borrador`. Un token ya no puede renombrar esos campos en tablas con decisiones humanas.
-- **Límite:** no prueba qué texto tenía en pantalla el humano si el token lo cambió justo antes del clic.
+- Además, la decisión queda atada al texto visto: una sesión humana que escribe una decisión protegida debe enviar `textos_vistos` (`texto_final`/`borrador`, los que existan en la tabla) en el PATCH de fila o de cada ítem del lote; si falta o difiere de lo guardado, responde 409 `SEEN_TEXT_MISMATCH` y la grilla recarga y avisa. **Límite:** prueba lo que la grilla había cargado, no lo que la persona leyó (columnas ocultas o recortadas); no cubre otros campos (p. ej. destinatario).
 
 ---
 

@@ -2,6 +2,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { NextResponse } from 'next/server';
 import type { schema } from '@/db';
 import type { ResolvedActor } from '@/lib/audit/audit-helper';
+import { decidedTextFields } from '@/lib/decided-text-fields';
 
 type Field = typeof schema.fields.$inferSelect;
 type RowData = Record<string, unknown>;
@@ -11,8 +12,7 @@ export function selectLabel(field: Field, value: unknown) {
   return Array.isArray(options) ? options.find((option) => option?.id === value)?.value ?? value : value;
 }
 
-/** Campos cuyo texto queda cubierto por la decisión humana. */
-export const decidedTextFields = ['texto_final', 'borrador'];
+export { decidedTextFields };
 
 type Protection = NonNullable<Field['protegido']>;
 /** Valor neutro al que vuelve un campo protegido cuando un humano ya no puede dar por vigente su decisión. */
@@ -51,6 +51,28 @@ export function applyRecordPolicy(
     }
   }
   return null;
+}
+
+/**
+ * Ata la decisión humana al texto que se mostró: rechaza si `seen` (textos_vistos) falta o ya no es lo guardado.
+ * La atomicidad la da quien escribe (versión en el PATCH de fila, FOR UPDATE en el lote).
+ */
+export function checkSeenTexts(
+  fields: Field[], actor: ResolvedActor, changes: RowData, previous: RowData, seen: unknown,
+) {
+  if (actor.actorType !== 'user') return null;
+  const decides = fields.some((field) => field.protegido?.actor === 'user' && Object.hasOwn(changes, field.id) &&
+    field.protegido.valores.includes(String(selectLabel(field, changes[field.id]))));
+  if (!decides) return null;
+  const texts = (seen && typeof seen === 'object' ? seen : {}) as RowData;
+  // Un texto que viaja en la misma escritura lo está fijando el propio humano.
+  const stale = fields.some((field) => decidedTextFields.includes(field.name) && !Object.hasOwn(changes, field.id) &&
+    !(Object.hasOwn(texts, field.name) && isDeepStrictEqual(texts[field.name] ?? '', previous[field.id] ?? '')));
+  if (!stale) return null;
+  return NextResponse.json({
+    error: 'SEEN_TEXT_MISMATCH',
+    message: 'El texto cambió desde que lo viste. Actualiza y revísalo antes de decidir.',
+  }, { status: 409 });
 }
 
 export function changedRecordFields(previous: RowData, current: RowData) {
