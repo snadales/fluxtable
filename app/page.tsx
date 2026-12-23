@@ -475,6 +475,7 @@ export default function HomePage() {
               width: f.width || 170,
               isPrimary: !!f.isPrimary,
               options: f.options || {},
+              protegido: f.protegido ?? undefined,
             }));
             setColumns(currentCols);
           } else {
@@ -982,6 +983,14 @@ export default function HomePage() {
         body: JSON.stringify({ [colId]: newValue }),
       });
       if (patchRes.ok) {
+        // El servidor puede reiniciar campos protegidos (p. ej. la aprobación al editar el texto).
+        const saved = await patchRes.json();
+        const reset = Object.fromEntries(columns
+          .filter((c) => c.protegido && c.id !== colId && saved[c.id] !== undefined)
+          .map((c) => [c.id, saved[c.id]]));
+        const apply = <T extends RowData>(r: T): T => ({ ...r, data: { ...r.data, ...reset } });
+        setRows((prev) => prev.map((r) => (r.id === rowId ? apply(r) : r)));
+        setSelectedRecord((prev) => (prev?.id === rowId ? apply(prev) : prev));
         setSyncStatus('saved');
       } else {
         setSyncStatus('error');
