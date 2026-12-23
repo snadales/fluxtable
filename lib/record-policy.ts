@@ -6,10 +6,13 @@ import type { ResolvedActor } from '@/lib/audit/audit-helper';
 type Field = typeof schema.fields.$inferSelect;
 type RowData = Record<string, unknown>;
 
-function selectLabel(field: Field, value: unknown) {
+export function selectLabel(field: Field, value: unknown) {
   const options = field.options.options;
   return Array.isArray(options) ? options.find((option) => option?.id === value)?.value ?? value : value;
 }
+
+/** Campos cuyo texto queda cubierto por la decisión humana. */
+export const decidedTextFields = ['texto_final', 'borrador'];
 
 type Protection = NonNullable<Field['protegido']>;
 /** Valor neutro al que vuelve un campo protegido cuando un humano ya no puede dar por vigente su decisión. */
@@ -28,7 +31,7 @@ export function applyRecordPolicy(
     }
     changes[field.id] = number;
   }
-  const textChanged = fields.some((field) => ['texto_final', 'borrador'].includes(field.name) &&
+  const textChanged = fields.some((field) => decidedTextFields.includes(field.name) &&
     Object.hasOwn(changes, field.id) && !isDeepStrictEqual(changes[field.id], previous[field.id]));
 
   for (const field of fields) {

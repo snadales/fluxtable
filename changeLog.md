@@ -2,6 +2,14 @@
 
 ---
 
+## [2026-12-22] Lectura de quién decidió un registro (snadales/LinkedIn#148)
+
+- **Intención:** Que un servicio con token compruebe que una aprobación es humana y vigente, sin acceso a la auditoría.
+- **Cambios:** `GET /api/database/rows/table/{tableId}/{rowId}/decisions` (lectura de la tabla): por campo protegido, valor, tipo e id del actor del último cambio, fecha, `vigente` y sha256 de `texto_final`/`borrador`. Un token ya no puede renombrar esos campos en tablas con decisiones humanas.
+- **Límite:** no prueba qué texto tenía en pantalla el humano si el token lo cambió justo antes del clic.
+
+---
+
 ## [2026-12-22] Enlaces públicos gestionables con token de API (snadales/fluxtable#74)
 
 - **Intención:** Poder automatizar la creación, listado, regeneración y revocación de enlaces públicos de vistas y dashboards.
