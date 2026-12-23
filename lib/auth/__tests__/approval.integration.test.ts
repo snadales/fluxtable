@@ -137,6 +137,33 @@ describe('aprobación protegida de FluxTable', () => {
     expect((await readRow())?.data).toMatchObject({ [decisionId]: 'Pendiente', [textId]: 'Cambio' });
   });
 
+  it.each(['opt_aprobar', 'opt_omitir', 'opt_rehacer'])('vuelve a Pendiente si la sesión humana edita el texto tras %s', async (id) => {
+    const human = { cookie: 'fluxtable_session=sesion-valida' };
+    const approve = () => testDb.db.update(schema.records)
+      .set({ data: { [decisionId]: id, [textId]: 'Borrador sintético' } }).where(eq(schema.records.id, rowId));
+
+    await approve();
+    expect((await patchRow(request('PATCH', `/${rowId}`, human, { texto_final: 'Cambio' }), rowContext())).status).toBe(200);
+    expect((await readRow())?.data).toMatchObject({ [decisionId]: 'Pendiente', [textId]: 'Cambio' });
+
+    await approve();
+    const batch = request('PATCH', '/batch', human, { items: [{ id: rowId, texto_final: 'Cambio en lote' }] });
+    expect((await patchBatch(batch, batchContext())).status).toBe(200);
+    expect((await readRow())?.data).toMatchObject({ [decisionId]: 'Pendiente', [textId]: 'Cambio en lote' });
+  });
+
+  it('conserva la decisión humana si el texto no cambia o se decide en la misma escritura', async () => {
+    const human = { cookie: 'fluxtable_session=sesion-valida' };
+    await testDb.db.update(schema.records).set({ data: { [decisionId]: 'opt_aprobar', [textId]: 'Borrador sintético' } })
+      .where(eq(schema.records.id, rowId));
+    const same = request('PATCH', `/${rowId}`, human, { texto_final: 'Borrador sintético' });
+    expect((await patchRow(same, rowContext())).status).toBe(200);
+    expect((await readRow())?.data[decisionId]).toBe('opt_aprobar');
+    const both = request('PATCH', `/${rowId}`, human, { texto_final: 'Texto revisado', decision: 'opt_aprobar' });
+    expect((await patchRow(both, rowContext())).status).toBe(200);
+    expect((await readRow())?.data).toMatchObject({ [decisionId]: 'opt_aprobar', [textId]: 'Texto revisado' });
+  });
+
   it('devuelve 403 desde el middleware para sesión inválida en fila y lote', async () => {
     const cookie = { cookie: 'fluxtable_session=sesion-inexistente' };
     expect((await middleware(request('PATCH', `/${rowId}`, cookie, { decision: 'Aprobar' }))).status).toBe(403);

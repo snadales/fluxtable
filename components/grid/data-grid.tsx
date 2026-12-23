@@ -20,6 +20,7 @@ export interface ColumnDef {
   width: number;
   isPrimary?: boolean;
   options?: any;
+  protegido?: unknown;
 }
 
 export interface RowData {

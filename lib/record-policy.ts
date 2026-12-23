@@ -28,11 +28,12 @@ export function applyRecordPolicy(
     }
     changes[field.id] = number;
   }
-  if (actor.actorType === 'user') return null;
+  const textChanged = fields.some((field) => ['texto_final', 'borrador'].includes(field.name) &&
+    Object.hasOwn(changes, field.id) && !isDeepStrictEqual(changes[field.id], previous[field.id]));
 
   for (const field of fields) {
     if (field.protegido?.actor !== 'user') continue;
-    if (Object.hasOwn(changes, field.id) &&
+    if (actor.actorType !== 'user' && Object.hasOwn(changes, field.id) &&
         field.protegido.valores.includes(String(selectLabel(field, changes[field.id])))) {
       return NextResponse.json({
         error: 'HUMAN_APPROVAL_REQUIRED',
@@ -40,11 +41,9 @@ export function applyRecordPolicy(
       }, { status: 403 });
     }
 
+    // La decisión vale para el texto que se vio: si cambia sin decidir de nuevo, caduca (también si edita un humano).
     const decided = field.protegido.valores.includes(String(selectLabel(field, previous[field.id])));
-    if (decided && !Object.hasOwn(changes, field.id) && fields.some((candidate) =>
-      ['texto_final', 'borrador'].includes(candidate.name) &&
-      Object.hasOwn(changes, candidate.id) && !isDeepStrictEqual(changes[candidate.id], previous[candidate.id])
-    )) {
+    if (textChanged && decided && !Object.hasOwn(changes, field.id)) {
       changes[field.id] = resetValue(field.protegido);
     }
   }
