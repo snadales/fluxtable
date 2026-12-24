@@ -21,3 +21,13 @@ services:
 #   crm_net:
 #     external: true
 #     name: crm-network
+
+# Ejemplo: fuente Odoo en otro host (srv-erp, snadales/YarkenSystem#1600). Postgres por TLS
+# verificado con un rol de solo lectura; la clave va en PGPASSWORD (desde .env), no en la URL.
+# services:
+#   app:
+#     environment:
+#       ODOO_DB_URL: "postgresql://${ODOO_DB_USER:-baserow_ro}@${ODOO_DB_HOST:-odoo.lan}:${ODOO_DB_PORT:-5432}/${ODOO_DB_NAME:-odoo_prod}?sslmode=verify-full&sslrootcert=/app/certs/odoo-pg.crt"
+#       PGPASSWORD: ${ODOO_DB_PASSWORD:?falta en .env}
+#     volumes:
+#       - ./certs/odoo-pg.crt:/app/certs/odoo-pg.crt:ro
