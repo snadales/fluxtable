@@ -1,5 +1,6 @@
 'use client';
 
+import { IconButton } from '@/components/ui/icon-button';
 import React, { useState } from 'react';
 import { 
   LayoutDashboard, Plus, Search, ChevronDown, MoreHorizontal, 
@@ -87,6 +88,7 @@ export const WorkspacesDashboard: React.FC<WorkspacesDashboardProps> = ({
   
   // Menús de 3 puntos interactivos
   const [activeBaseMenuId, setActiveBaseMenuId] = useState<string | null>(null);
+  const [moreOpen, setMoreOpen] = useState(false);
   const [activeWorkspaceMenuId, setActiveWorkspaceMenuId] = useState<string | null>(null);
   const [expandedBasesInSidebar, setExpandedBasesInSidebar] = useState<Record<string, boolean>>({});
 
@@ -329,7 +331,7 @@ export const WorkspacesDashboard: React.FC<WorkspacesDashboardProps> = ({
                                 <Folder className="w-3 h-3 text-blue-600" />
                                 <span>01 Indicadores</span>
                               </div>
-                              <span className="text-[9px] font-mono font-bold text-blue-600">
+                              <span className="text-[11px] font-mono font-bold text-blue-600">
                                 {b.subfolders.indicators.length}
                               </span>
                             </div>
@@ -345,7 +347,7 @@ export const WorkspacesDashboard: React.FC<WorkspacesDashboardProps> = ({
                                 <Folder className="w-3 h-3 text-emerald-600" />
                                 <span>02 Gráficos</span>
                               </div>
-                              <span className="text-[9px] font-mono font-bold text-emerald-600">
+                              <span className="text-[11px] font-mono font-bold text-ok">
                                 {b.subfolders.charts.length}
                               </span>
                             </div>
@@ -360,7 +362,7 @@ export const WorkspacesDashboard: React.FC<WorkspacesDashboardProps> = ({
                               <Layers className="w-3 h-3 text-amber-600" />
                               <span>03 Tablas</span>
                             </div>
-                            <span className="text-[9px] font-mono font-bold text-amber-600">
+                            <span className="text-[11px] font-mono font-bold text-warn">
                               {b.subfolders?.tables?.length || b.tablesCount || 0}
                             </span>
                           </div>
@@ -375,7 +377,7 @@ export const WorkspacesDashboard: React.FC<WorkspacesDashboardProps> = ({
                                 <BarChart3 className="w-3 h-3 text-rose-600" />
                                 <span>05 Dashboards</span>
                               </div>
-                              <span className="text-[9px] font-mono font-bold text-rose-600">
+                              <span className="text-[11px] font-mono font-bold text-rose-600">
                                 {b.subfolders.dashboards.length}
                               </span>
                             </div>
@@ -400,19 +402,19 @@ export const WorkspacesDashboard: React.FC<WorkspacesDashboardProps> = ({
       {/* 2. Main Content Area */}
       <main className="flex-1 flex flex-col overflow-hidden">
         {/* Top Action Bar */}
-        <header className="h-16 border-b border-line bg-surface px-8 flex items-center justify-between shrink-0">
-          <div className="flex items-center gap-3">
-            <h1 className="text-xl font-bold text-ink">
+        <header className="border-b border-line bg-surface px-3 py-2 md:h-16 md:px-8 md:py-0 flex flex-wrap md:flex-nowrap items-center justify-between gap-2 md:gap-3 shrink-0">
+          <div className="flex items-center gap-3 min-w-0 flex-1 md:flex-none">
+            <h1 className="truncate text-base md:text-xl font-bold text-ink">
               Espacios de Trabajo
             </h1>
-            <span className="px-2 py-0.5 text-xs font-mono font-medium rounded-full bg-surface-sunken text-ink-2 border border-line">
+            <span className="hidden sm:inline-block whitespace-nowrap px-2 py-0.5 text-xs font-mono font-medium rounded-full bg-surface-sunken text-ink-2 border border-line">
               {visibleWorkspaces.length} activos
             </span>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="contents md:flex md:items-center md:gap-3">
             {/* Search Input */}
-            <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg border border-line bg-surface text-xs w-60">
+            <div className="order-last flex w-full items-center gap-2 px-3 py-1.5 max-md:min-h-11 rounded-lg border border-line bg-surface text-xs md:order-none md:w-60">
               <Search className="w-3.5 h-3.5 text-ink-3" />
               <input
                 type="text"
@@ -425,9 +427,10 @@ export const WorkspacesDashboard: React.FC<WorkspacesDashboardProps> = ({
 
             {/* Filter Dropdown */}
             <select
+              aria-label="Filtrar por tipo"
               value={filterType}
               onChange={(e) => setFilterType(e.target.value as any)}
-              className="px-3 py-1.5 rounded-lg border border-line bg-surface text-xs font-medium text-ink outline-none"
+              className="max-w-[45%] md:max-w-none max-md:min-h-11 px-2 md:px-3 py-1.5 rounded-lg border border-line bg-surface text-xs font-medium text-ink outline-none"
             >
               <option value="all">Todos los elementos</option>
               <option value="database">Bases de datos</option>
@@ -438,16 +441,55 @@ export const WorkspacesDashboard: React.FC<WorkspacesDashboardProps> = ({
             {user.role === 'superadmin' && <button
               type="button"
               onClick={onCreateWorkspace}
-              className="px-3 py-1.5 bg-accent hover:bg-accent-strong text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 shadow-sm transition-all"
+              className="hidden md:flex px-3 py-1.5 bg-accent hover:bg-accent-strong text-white rounded-lg text-xs font-semibold items-center gap-1.5 shadow-sm transition-all"
             >
               <Plus className="w-3.5 h-3.5" />
               <span>Crear workspace</span>
             </button>}
+
+            {/* En teléfono, las acciones de la cabecera van en un menú (#96). */}
+            {user.role === 'superadmin' && (
+              <div
+                className="relative md:hidden"
+                onKeyDown={(e) => {
+                  if (e.key !== 'Escape' || !moreOpen) return;
+                  setMoreOpen(false);
+                  e.currentTarget.querySelector('button')?.focus();
+                }}
+                onBlur={(e) => {
+                  if (!e.currentTarget.contains(e.relatedTarget)) setMoreOpen(false);
+                }}
+              >
+                <IconButton
+                  label="Más acciones"
+                  aria-expanded={moreOpen}
+                  onClick={() => setMoreOpen(!moreOpen)}
+                  className="flex h-11 w-11 items-center justify-center rounded-lg border border-line text-ink"
+                >
+                  <MoreHorizontal className="w-4 h-4" />
+                </IconButton>
+                {moreOpen && (
+                  <div className="absolute right-0 top-full z-50 mt-1 w-56 rounded-xl border border-line bg-surface py-1.5 text-xs text-ink shadow-lg">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMoreOpen(false);
+                        onCreateWorkspace();
+                      }}
+                      className="flex min-h-11 w-full items-center gap-2.5 px-3 text-left hover:bg-surface-sunken"
+                    >
+                      <Plus className="w-3.5 h-3.5 text-ink-3" />
+                      <span>Crear workspace</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         </header>
 
         {/* Workspaces Scrollable List */}
-        <div className="flex-1 overflow-y-auto p-8 space-y-8">
+        <div className="flex-1 overflow-y-auto p-3 space-y-4 md:p-8 md:space-y-8">
           {visibleWorkspaces.map((ws) => {
             const canManage = ws.role === 'owner' || ws.role === 'admin';
             const canEdit = canManage || ws.role === 'editor';
@@ -464,17 +506,17 @@ export const WorkspacesDashboard: React.FC<WorkspacesDashboardProps> = ({
             return (
               <div
                 key={ws.id}
-                className="border border-line rounded-2xl bg-surface shadow-2xs overflow-hidden"
+                className="border border-line rounded-2xl bg-surface shadow-2xs overflow-hidden max-md:overflow-visible"
               >
                 {/* Workspace Header Banner */}
-                <div className="p-4 px-6 border-b border-line flex items-center justify-between bg-surface-sunken/40">
-                  <div className="flex items-center gap-3">
-                    <div className="w-9 h-9 rounded-xl bg-accent text-white font-bold text-sm flex items-center justify-center shadow-sm">
+                <div className="p-3 md:p-4 md:px-6 max-md:rounded-t-2xl border-b border-line flex items-center justify-between gap-2 bg-surface-sunken/40">
+                  <div className="flex min-w-0 items-center gap-3">
+                    <div className="w-9 h-9 shrink-0 rounded-xl bg-accent text-white font-bold text-sm flex items-center justify-center shadow-sm">
                       {getWorkspaceInitial(ws.name)}
                     </div>
-                    <div>
+                    <div className="min-w-0">
                       <div className="flex items-center gap-2">
-                        <span className="font-bold text-sm text-ink">
+                        <span className="truncate font-bold text-sm text-ink">
                           {ws.name}
                         </span>
                         <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-surface text-ink-2 border border-line">
@@ -488,11 +530,11 @@ export const WorkspacesDashboard: React.FC<WorkspacesDashboardProps> = ({
                   </div>
 
                   {/* Actions Right */}
-                  <div className="flex items-center gap-2 relative">
+                  <div className="flex shrink-0 items-center gap-1 md:gap-2 relative">
                     {canManage && <button
                       type="button"
                       onClick={() => onCreateDatabase(ws.id)}
-                      className="px-2.5 py-1 text-xs font-semibold rounded-lg bg-surface border border-line text-ink hover:bg-surface-sunken flex items-center gap-1 shadow-2xs transition-colors"
+                      className="hidden md:flex px-2.5 py-1 text-xs font-semibold rounded-lg bg-surface border border-line text-ink hover:bg-surface-sunken items-center gap-1 shadow-2xs transition-colors"
                     >
                       <Plus className="w-3.5 h-3.5" />
                       <span>Nuevo Módulo</span>
@@ -501,7 +543,7 @@ export const WorkspacesDashboard: React.FC<WorkspacesDashboardProps> = ({
                     {canManage && <button
                       type="button"
                       onClick={(e) => handleOpenMembers(ws.id, ws.name, 'workspace', e)}
-                      className="px-2.5 py-1 text-xs font-medium rounded-lg bg-surface border border-line text-ink hover:bg-surface-sunken shadow-2xs transition-colors"
+                      className="hidden md:block px-2.5 py-1 text-xs font-medium rounded-lg bg-surface border border-line text-ink hover:bg-surface-sunken shadow-2xs transition-colors"
                     >
                       Miembros
                     </button>}
@@ -509,31 +551,42 @@ export const WorkspacesDashboard: React.FC<WorkspacesDashboardProps> = ({
                     {canManage && <button
                       type="button"
                       onClick={(e) => handleOpenSettings(ws.id, ws.name, 'workspace', e)}
-                      className="px-2.5 py-1 text-xs font-medium rounded-lg bg-surface border border-line text-ink hover:bg-surface-sunken shadow-2xs transition-colors"
+                      className="hidden md:block px-2.5 py-1 text-xs font-medium rounded-lg bg-surface border border-line text-ink hover:bg-surface-sunken shadow-2xs transition-colors"
                     >
                       Ajustes
                     </button>}
 
                     {/* Menú de 3 puntos del Workspace (Print 8) */}
-                    <button
-                      type="button"
+                    <IconButton
+                      label={`Opciones del espacio ${ws.name}`}
                       onClick={(e) => {
                         e.stopPropagation();
                         setActiveWorkspaceMenuId(activeWorkspaceMenuId === ws.id ? null : ws.id);
                       }}
-                      className="p-1 rounded-lg text-ink-3 hover:text-ink hover:bg-surface-sunken transition-colors"
+                      className="p-1 max-md:flex max-md:h-11 max-md:w-11 max-md:items-center max-md:justify-center rounded-lg text-ink-3 hover:text-ink hover:bg-surface-sunken transition-colors"
                     >
                       <MoreHorizontal className="w-4 h-4" />
-                    </button>
+                    </IconButton>
 
                     {activeWorkspaceMenuId === ws.id && (
                       <div 
-                        className="absolute right-8 top-8 w-56 bg-surface border border-line rounded-xl shadow-lg z-50 py-1.5 text-xs text-ink animate-in fade-in zoom-in-95 duration-100"
+                        className="absolute right-0 md:right-8 top-12 md:top-8 w-56 bg-surface border border-line rounded-xl shadow-lg z-50 py-1.5 text-xs text-ink animate-in fade-in zoom-in-95 duration-100"
                         onClick={(e) => e.stopPropagation()}
                       >
                         <div className="px-3 py-1 font-semibold text-ink-3 text-[10px] uppercase tracking-wider border-b border-line mb-1">
                           {ws.name}
                         </div>
+                        {canManage && <button
+                          type="button"
+                          onClick={() => {
+                            onCreateDatabase(ws.id);
+                            setActiveWorkspaceMenuId(null);
+                          }}
+                          className="md:hidden w-full px-3 py-1.5 flex items-center gap-2.5 hover:bg-surface-sunken text-left"
+                        >
+                          <Plus className="w-3.5 h-3.5 text-ink-3" />
+                          <span>Nuevo Módulo</span>
+                        </button>}
                         <button
                           type="button"
                           onClick={() => {
@@ -594,23 +647,24 @@ export const WorkspacesDashboard: React.FC<WorkspacesDashboardProps> = ({
                       </div>
                     )}
 
-                    <button
-                      type="button"
+                    <IconButton
+                      label={`${isCollapsed ? 'Expandir' : 'Contraer'} espacio ${ws.name}`}
+                      aria-expanded={!isCollapsed}
                       onClick={() => toggleCollapse(ws.id)}
-                      className="p-1 rounded-lg text-ink-3 hover:text-ink hover:bg-surface-sunken"
+                      className="p-1 max-md:flex max-md:h-11 max-md:w-11 max-md:items-center max-md:justify-center rounded-lg text-ink-3 hover:text-ink hover:bg-surface-sunken"
                     >
                       <ChevronDown
                         className={`w-4 h-4 transition-transform duration-200 ${
                           isCollapsed ? '-rotate-90' : ''
                         }`}
                       />
-                    </button>
+                    </IconButton>
                   </div>
                 </div>
 
                 {/* Carpetas y Módulos de Negocio agrupados por Área */}
                 {!isCollapsed && (
-                  <div className="p-6">
+                  <div className="p-3 md:p-6">
                     {filteredBases.length > 0 ? (
                       <div className="space-y-8">
                         {Object.entries(
@@ -682,7 +736,7 @@ export const WorkspacesDashboard: React.FC<WorkspacesDashboardProps> = ({
                                             e.stopPropagation();
                                             setActiveBaseMenuId(activeBaseMenuId === b.id ? null : b.id);
                                           }}
-                                          className="text-ink-3 hover:text-ink p-1 opacity-0 group-hover:opacity-100 hover:bg-surface-sunken rounded-lg transition-all"
+                                          className="text-ink-3 hover:text-ink p-1 opacity-0 max-md:opacity-100 group-hover:opacity-100 hover:bg-surface-sunken rounded-lg transition-all"
                                           title="Opciones del módulo"
                                         >
                                           <MoreHorizontal className="w-4 h-4" />
@@ -881,13 +935,13 @@ export const WorkspacesDashboard: React.FC<WorkspacesDashboardProps> = ({
                   Miembros de {selectedTarget.name}
                 </h3>
               </div>
-              <button
-                type="button"
+              <IconButton
+                label="Cerrar"
                 onClick={() => setActiveModal(null)}
                 className="p-1 rounded-lg text-ink-3 hover:text-ink hover:bg-surface-sunken"
               >
                 <X className="w-4 h-4" />
-              </button>
+              </IconButton>
             </div>
 
             <div className="space-y-3 py-2 text-xs">
@@ -928,13 +982,13 @@ export const WorkspacesDashboard: React.FC<WorkspacesDashboardProps> = ({
               <h3 className="font-bold text-sm text-ink">
                 Renombrar {selectedTarget.type === 'workspace' ? 'Espacio' : 'Base de datos'}
               </h3>
-              <button
-                type="button"
+              <IconButton
+                label="Cerrar"
                 onClick={() => setActiveModal(null)}
                 className="p-1 rounded-lg text-ink-3 hover:text-ink hover:bg-surface-sunken"
               >
                 <X className="w-4 h-4" />
-              </button>
+              </IconButton>
             </div>
 
             <div>
@@ -983,13 +1037,13 @@ export const WorkspacesDashboard: React.FC<WorkspacesDashboardProps> = ({
                   Ajustes de {selectedTarget.name}
                 </h3>
               </div>
-              <button
-                type="button"
+              <IconButton
+                label="Cerrar"
                 onClick={() => setActiveModal(null)}
                 className="p-1 rounded-lg text-ink-3 hover:text-ink hover:bg-surface-sunken"
               >
                 <X className="w-4 h-4" />
-              </button>
+              </IconButton>
             </div>
 
             <div className="space-y-4 py-2 text-xs">

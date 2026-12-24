@@ -1,6 +1,6 @@
 import { sql } from 'drizzle-orm';
 import { 
-  pgTable, uuid, text, timestamp, integer, boolean, jsonb, index, check, uniqueIndex, customType
+  pgTable, uuid, text, timestamp, integer, boolean, jsonb, index, check, uniqueIndex, unique, varchar, customType
 } from 'drizzle-orm/pg-core';
 
 // -----------------------------------------------------------------------------
@@ -52,7 +52,7 @@ export const workspaceMembers = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [
-    uniqueIndex('workspace_members_ws_user_idx').on(table.workspaceId, table.userId),
+    unique('workspace_members_ws_user_unique').on(table.workspaceId, table.userId),
   ]
 );
 
@@ -79,8 +79,8 @@ export const tables = pgTable('tables', {
   baseId: uuid('base_id').references(() => bases.id, { onDelete: 'cascade' }).notNull(),
   name: text('name').notNull(),
   description: text('description'),
-  icon: text('icon').default('table').notNull(),
-  color: text('color').default('blue').notNull(),
+  icon: text('icon').default('table'),
+  color: text('color').default('blue'),
   tags: jsonb('tags').$type<string[]>().default([]),
   legacyId: integer('legacy_id').unique(),
   primaryFieldId: uuid('primary_field_id'),
@@ -152,6 +152,7 @@ export const records = pgTable('records', {
   index('records_table_id_idx').on(t.tableId),
   index('records_table_order_idx').on(t.tableId, t.order),
   index('records_deleted_at_idx').on(t.deletedAt),
+  index('records_data_gin_idx').using('gin', t.data),
 ]);
 
 // -----------------------------------------------------------------------------
@@ -269,7 +270,7 @@ export const apiTokens = pgTable('api_tokens', {
   name: text('name').notNull(),
   tokenHash: text('token_hash').notNull().unique(),
   prefix: text('prefix').notNull(),
-  agentClient: text('agent_client').default('external_script').notNull(),
+  agentClient: text('agent_client').default('external_script'),
   permissions: jsonb('permissions').$type<Record<string, any>>().notNull(),
   lastUsedAt: timestamp('last_used_at', { withTimezone: true }),
   expiresAt: timestamp('expires_at', { withTimezone: true }),
@@ -496,13 +497,14 @@ export const biSyncRuns = pgTable('bi_sync_runs', {
 // -----------------------------------------------------------------------------
 export const comments = pgTable('comments', {
   id: uuid('id').defaultRandom().primaryKey(),
-  targetType: text('target_type', {
+  targetType: varchar('target_type', {
+    length: 32,
     enum: ['row', 'table', 'dashboard', 'card'],
   }).notNull(),
   targetId: text('target_id').notNull(),
   userId: uuid('user_id'),
-  authorName: text('author_name').default('Sebastián Nadales').notNull(),
-  authorEmail: text('author_email'),
+  authorName: varchar('author_name', { length: 255 }).default('Sebastián Nadales').notNull(),
+  authorEmail: varchar('author_email', { length: 255 }),
   content: text('content').notNull(),
   resolved: boolean('resolved').default(false).notNull(),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),

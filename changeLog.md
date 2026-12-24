@@ -11,6 +11,71 @@
 
 ---
 
+## [2026-12-24] Botones, selectores y calificación con nombre (snadales/fluxtable#92)
+
+- La calificación es un solo control por celda: anuncia «Calificación de …, 3 de 5» y se cambia con flechas, Inicio y Fin, además de tocar una estrella.
+- Se nombran los botones de la barra lateral y del inicio y el filtro por tipo; «Abrir registro» incluye el dato de la fila. `IconButton` exige el nombre por tipo.
+
+---
+
+## [2026-12-24] Paneles y modales accesibles (snadales/fluxtable#91)
+
+- Auditoría, comentarios, papelera, miembros, respaldos, webhooks, semáforo, tokens, ajustes de la base, ficha de indicador, nuevo dashboard, carpeta y módulo usan el diálogo común: foco atrapado, Escape, retorno del foco y aviso si hay cambios sin guardar.
+- Se nombran los selectores y botones de etiqueta de esos paneles, y la fórmula SQL se puede desplazar con teclado.
+
+---
+
+## [2026-12-24] Teléfono en horizontal (snadales/fluxtable#97)
+
+- Con 500 px de alto o menos (y menos de 1024 de ancho): se oculta la barra de pestañas, el selector de tabla comparte fila con las vistas, la navegación inferior muestra solo iconos y la grilla mantiene a la vista los nombres de columna.
+- A 844×390 las filas pasan de 128 px a más de 234 px.
+
+---
+
+## [2026-12-24] Tablero Kanban con los campos de la tabla (snadales/fluxtable#98)
+
+- La tarjeta muestra el campo principal («Sin nombre» si está vacío) y hasta cuatro campos visibles con valor; la columna, su nombre y la cantidad de registros. Se quitan los campos fijos de importaciones y el «Total FOB».
+- Los registros sin opción van a «Sin asignar». Cada tarjeta se mueve con «Mover a…» (teclado y toque) además de arrastrar.
+
+---
+
+## [2026-12-24] Diálogo modal común (snadales/fluxtable#90)
+
+- Nuevo `components/ui/dialog.tsx` sobre `<dialog>`: el foco entra y queda dentro, Escape y el clic afuera cierran, el foco vuelve a quien lo abrió y, con cambios sin guardar, pide confirmación. En teléfono ocupa la pantalla y respeta las zonas seguras.
+- «Nueva Tarjeta / Reporte» usa ese diálogo y sus campos quedan nombrados.
+
+---
+
+## [2026-12-24] Exportación CSV uniforme (snadales/fluxtable#121)
+
+- La app, los enlaces públicos y la descarga de valores incompatibles arman el archivo igual: separador `;`, UTF-8 con BOM y fin de línea CRLF. El CSV público usaba `,`.
+- Las celdas de texto que empiezan con `=`, `+`, `-`, `@`, tabulación o retorno llevan un apóstrofo delante; los números, también negativos, no cambian. Al reimportar el archivo, el apóstrofo queda en el texto.
+
+---
+
+## [2026-12-24] La trazabilidad muestra solo autores reales (snadales/fluxtable#87)
+
+- El panel del registro muestra «Creado por» y «Modificado por» con el nombre, el tipo (Persona, Integración o Agente) y la fecha local. Si no consta, dice «Sin registro de autor»; antes mostraba un agente y horas fijas.
+- Editar un registro antiguo sin autor ya no anota a quien lo edita como su creador. No se reescriben datos históricos.
+- La API agrega `_created_by`, `_updated_by`, `_created_at` y `_updated_at`.
+
+---
+
+## [2026-12-24] Los valores se revisan según el tipo de campo (snadales/fluxtable#84)
+
+- En la grilla y en el panel del registro, un valor inválido muestra un mensaje y no reemplaza el anterior; Escape cancela. Antes, «abc» en un número borraba el valor sin aviso.
+- La API revisa números, porcentajes, fechas, sí/no, opciones, correo, URL y campos calculados en las cuatro escrituras. `FLUXTABLE_VALIDATION_MODE=warn` (por defecto) guarda y solo registra; `enforce` rechaza con 400.
+
+---
+
+## [2026-12-24] La grilla se edita con doble clic (snadales/fluxtable#85)
+
+- El doble clic edita la celda y ya no abre el panel del registro. El panel se abre con el botón «Abrir registro» de cada fila o con Espacio sobre la celda.
+- En pantallas táctiles, un toque selecciona la celda y el segundo la edita.
+- Entrar y salir de una celda sin cambiarla no guarda nada.
+
+---
+
 ## [2026-12-24] Las tarjetas de consulta vuelven a cargar (snadales/fluxtable#82)
 
 - El período inicial del dashboard es «Todo el historial» (nuevo valor `all`); antes era «Este año» sobre una columna inexistente y las tarjetas respondían 500.

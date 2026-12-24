@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import { Dialog } from '@/components/ui/dialog';
 import { 
   X, Save, Tag, Folder, Table as TableIcon, Palette, 
   Ship, Package, ShoppingCart, Briefcase, BarChart2, Database, Globe, Check
@@ -108,29 +109,13 @@ export const BaseSettingsModal: React.FC<BaseSettingsModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl w-full max-w-xl overflow-hidden flex flex-col max-h-[90vh]">
-        {/* Header */}
-        <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between bg-slate-50/50 dark:bg-slate-800/40">
-          <div className="flex items-center gap-2">
-            <Palette className="w-5 h-5 text-blue-600" />
-            <div>
-              <h3 className="font-bold text-sm text-slate-900 dark:text-white">
-                Configuración Visual y Metadatos
-              </h3>
-              <p className="text-[11px] text-slate-500">
-                Personaliza nombres, descripciones, categorías, colores, iconos y etiquetas
-              </p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-1 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 dark:hover:bg-slate-800"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
+    <Dialog
+      onClose={onClose}
+      title="Configuración Visual y Metadatos"
+      description="Personaliza nombres, descripciones, categorías, colores, iconos y etiquetas"
+      icon={<Palette className="w-5 h-5 text-blue-600" />}
+      className="w-[min(36rem,calc(100vw-2rem))] dark:bg-slate-900 dark:text-slate-100 dark:border-slate-800"
+    >
 
         {/* Tabs: Base vs Tabla */}
         <div className="flex border-b border-slate-200 dark:border-slate-800 bg-slate-100/50 dark:bg-slate-900/50 px-6 pt-2 gap-2 text-xs font-semibold">
@@ -185,6 +170,7 @@ export const BaseSettingsModal: React.FC<BaseSettingsModalProps> = ({
                   Categoría del Ecosistema
                 </label>
                 <select
+                  aria-label="Categoría del ecosistema"
                   value={data.baseCategory}
                   onChange={(e) => setData({ ...data, baseCategory: e.target.value })}
                   className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-800 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
@@ -271,6 +257,7 @@ export const BaseSettingsModal: React.FC<BaseSettingsModalProps> = ({
                       <span>#{tag}</span>
                       <button
                         type="button"
+                        aria-label={`Quitar etiqueta ${tag}`}
                         onClick={() => handleRemoveTag('base', tag)}
                         className="hover:text-red-500"
                       >
@@ -365,6 +352,7 @@ export const BaseSettingsModal: React.FC<BaseSettingsModalProps> = ({
                       <span>#{tag}</span>
                       <button
                         type="button"
+                        aria-label={`Quitar etiqueta ${tag}`}
                         onClick={() => handleRemoveTag('table', tag)}
                         className="hover:text-red-500"
                       >
@@ -413,7 +401,6 @@ export const BaseSettingsModal: React.FC<BaseSettingsModalProps> = ({
             </button>
           </div>
         </form>
-      </div>
-    </div>
+    </Dialog>
   );
 };

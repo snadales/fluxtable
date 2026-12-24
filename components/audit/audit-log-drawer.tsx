@@ -1,9 +1,9 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import { Dialog } from '@/components/ui/dialog';
 import { 
   History, 
-  X, 
   RefreshCw, 
   Filter, 
   Bot, 
@@ -94,11 +94,11 @@ export function AuditLogDrawer({ isOpen, onClose, tableId }: AuditLogDrawerProps
         </span>
       );
     }
-    if (lower.includes('human') || lower.includes('snadales') || lower.includes('sebastián')) {
+    if (lower.includes('human')) {
       return (
         <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
           <User className="w-3 h-3 text-emerald-600" />
-          Sebastián Nadales (Admin)
+          Persona
         </span>
       );
     }
@@ -124,29 +124,14 @@ export function AuditLogDrawer({ isOpen, onClose, tableId }: AuditLogDrawerProps
   };
 
   return (
-    <div className="fixed inset-0 z-50 overflow-hidden bg-black/40 backdrop-blur-sm flex justify-end animate-in fade-in duration-200">
-      <div 
-        className="w-full max-w-xl bg-white h-full shadow-2xl flex flex-col border-l border-gray-200"
-        onClick={(e) => e.stopPropagation()}
-      >
-        {/* Header */}
-        <div className="p-4 border-b border-gray-200 flex items-center justify-between bg-gray-50/70">
-          <div className="flex items-center gap-2">
-            <div className="w-8 h-8 rounded-lg bg-[#1D5BD8]/10 text-[#1D5BD8] flex items-center justify-center">
-              <History className="w-4 h-4" />
-            </div>
-            <div>
-              <h2 className="text-sm font-bold text-gray-900">Registro de Auditoría Forense</h2>
-              <p className="text-xs text-gray-500">Trazabilidad cruzada de agentes (n8n, Antigravity, Claude)</p>
-            </div>
-          </div>
-          <button 
-            onClick={onClose}
-            className="p-1 rounded text-gray-400 hover:text-gray-700 hover:bg-gray-100 transition-colors"
-          >
-            <X className="w-5 h-5" />
-          </button>
-        </div>
+    <Dialog
+      onClose={onClose}
+      title="Registro de Auditoría Forense"
+      description="Trazabilidad cruzada de agentes (n8n, Antigravity, Claude)"
+      icon={<History className="w-4 h-4 text-[#1D5BD8]" />}
+      className="w-[min(36rem,100vw)]"
+      variant="lateral"
+    >
 
         {/* Filters */}
         <div className="p-3 border-b border-gray-100 bg-white flex flex-col gap-2">
@@ -163,6 +148,7 @@ export function AuditLogDrawer({ isOpen, onClose, tableId }: AuditLogDrawerProps
               />
             </div>
             <select
+              aria-label="Filtrar por acción"
               value={actionFilter}
               onChange={(e) => setActionFilter(e.target.value)}
               className="text-xs border border-gray-200 rounded-md px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-[#1D5BD8] bg-white text-gray-700"
@@ -186,7 +172,7 @@ export function AuditLogDrawer({ isOpen, onClose, tableId }: AuditLogDrawerProps
         {/* Logs List */}
         <div className="flex-1 overflow-y-auto p-4 space-y-3 bg-[#F7F8FA]">
           {logs.length === 0 ? (
-            <div className="text-center py-12 text-gray-400 text-xs">
+            <div className="text-center py-12 text-gray-600 dark:text-gray-300 text-xs">
               <History className="w-8 h-8 mx-auto mb-2 opacity-30" />
               No se encontraron eventos de auditoría con los filtros actuales.
             </div>
@@ -238,7 +224,6 @@ export function AuditLogDrawer({ isOpen, onClose, tableId }: AuditLogDrawerProps
             ))
           )}
         </div>
-      </div>
-    </div>
+    </Dialog>
   );
 }

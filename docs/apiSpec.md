@@ -112,6 +112,30 @@ PATCH /api/v1/workspaces/{workspaceId}/tables/{tableId}/records/{recordId}
 
 ---
 
+### Validación de valores por tipo
+
+Aplica a crear, editar, crear en lote y editar en lote, y solo a los campos enviados. El vacío (`null` o `""`) siempre se acepta.
+
+| Tipo de campo | Regla | Código |
+|---|---|---|
+| Número, moneda, calificación | Número finito; el texto numérico (coma o punto decimal) se convierte | `INVALID_NUMBER` |
+| Porcentaje y progreso | 0 a 100 | `INVALID_PERCENT` |
+| Fecha | ISO (`AAAA-MM-DD`, con hora opcional) y existente en el calendario | `INVALID_DATE` |
+| Sí/No | Booleano o `"true"`/`"false"` | `INVALID_BOOLEAN` |
+| Selección única o múltiple | Id o etiqueta de una opción existente | `INVALID_OPTION` |
+| Texto con `options.format` `email` o `url` | Formato básico; URL solo `http`/`https` | `INVALID_EMAIL`, `INVALID_URL` |
+| Fórmula, lookup y rollup | No se escriben | `READ_ONLY_FIELD` |
+
+`FLUXTABLE_VALIDATION_MODE` define el modo: `warn` (por defecto, también ante un valor desconocido) guarda y registra tabla, campo y código, sin el valor; `enforce` responde 400 `{ error, code, message, field, fieldId, errors[] }` y no escribe nada. En lote se rechaza el lote completo y `index` indica el primer elemento inválido. Un porcentaje fuera de rango en un campo numérico se rechaza en ambos modos.
+
+### Autoría de los registros
+
+Listar, leer, crear y editar (también en lote) entregan `_created_by`, `_updated_by` (`cliente:nombre` o `null`), `_created_at` y `_updated_at`. No se incluyen en los avisos de webhooks ni en los enlaces públicos.
+
+### Exportación CSV
+
+La app y `GET /api/public/views/{token}?format=csv` entregan el mismo formato: `;`, UTF-8 con BOM, CRLF y comillas dobladas. Las celdas de texto que empiezan con `=`, `+`, `-`, `@`, tabulación o retorno (también tras espacios) llevan un apóstrofo delante, que queda en el texto al reimportar. Los valores numéricos no cambian.
+
 ### 2.4. Eliminar Registro (Soft Delete / Papelera)
 ```http
 DELETE /api/v1/workspaces/{workspaceId}/tables/{tableId}/records/{recordId}
@@ -139,3 +163,23 @@ DELETE /api/v1/workspaces/{workspaceId}/tables/{tableId}/records/{recordId}
 - [Enlaces públicos](enlaces_publicos.md) documenta la gestión autenticada y las APIs de lectura anónima mediante token de publicación para tablas y dashboards. Las operaciones de publicación requieren sesión humana y permisos específicos.
 
 La autorización de recursos se rige por el [modelo de amenazas](modelo_amenazas_ux.md).
+
+## Notas y versión de un registro
+
+Las respuestas de filas (listado, detalle, alta, edición y lote) incluyen `_version` (entero) y
+`_content` (texto de las notas o `null`). Los webhooks no incluyen `_content`.
+
+`POST` y `PATCH` de fila aceptan `_content` (texto o `null`, máximo 100.000 caracteres). También
+aceptan `content`, salvo que con `user_field_names=true` la tabla tenga un campo llamado «content»:
+en ese caso el campo tiene prioridad. Las notas nunca se guardan entre los datos de la fila.
+`_content` y `_version` son nombres reservados.
+
+Errores: `400 CONTENT_TOO_LONG`, `400 INVALID_CONTENT`. El cambio queda en la auditoría como
+`content`, con el valor anterior y el nuevo.
+
+### Control de versión
+
+Envía `version` (el `_version` leído) en cada `PATCH`. Si la fila cambió, responde
+`409 CONFLICT_OPTIMISTIC_LOCK` o `CONFLICT_CONCURRENT_UPDATE`: vuelve a leer la fila y decide antes
+de reenviar. Sin `version` el comportamiento no cambia (gana la última escritura), por lo que se
+recomienda que las integraciones la envíen.

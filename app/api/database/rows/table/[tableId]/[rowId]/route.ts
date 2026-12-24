@@ -2,8 +2,9 @@ import { NextRequest, NextResponse } from 'next/server';
 import { db, schema } from '@/db';
 import { eq, and, isNull } from 'drizzle-orm';
 import { authorizeTable } from '@/lib/auth/database-access';
-import { applyRecordPolicy, checkSeenTexts } from '@/lib/record-policy';
+import { applyRecordPolicy, checkRecordValues, checkSeenTexts } from '@/lib/record-policy';
 import { presentRow, recordEvents } from '@/lib/record-events';
+import { takeContent } from '@/lib/record-content';
 import { uniqueFieldConflict } from '@/lib/unique-field-conflict';
 import { buildActorLineage } from '@/lib/audit/audit-helper';
 
@@ -74,14 +75,18 @@ export async function PATCH(
       nameToIdMap[f.name] = f.id;
     }
 
+    const notes = takeContent(body, tableFields, userFieldNames);
+    if (notes.denied) return notes.denied;
+
     const changes: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(body)) {
+    for (const [k, v] of Object.entries(notes.rest)) {
       if (['id', 'order', 'version', 'expected_version', 'textos_vistos'].includes(k)) continue;
       const targetId = (Object.hasOwn(nameToIdMap, k) ? nameToIdMap[k] : k);
       changes[targetId] = v;
     }
 
-    const denied = applyRecordPolicy(tableFields, actor, changes, existing.data) ??
+    const denied = checkRecordValues(tableId, tableFields, changes) ??
+      applyRecordPolicy(tableFields, actor, changes, existing.data) ??
       checkSeenTexts(tableFields, actor, changes, existing.data, body.textos_vistos);
     if (denied) return denied;
     const updatedData = { ...existing.data, ...changes };
@@ -108,6 +113,7 @@ export async function PATCH(
     const updated = await db.transaction(async (tx) => {
       const [row] = await tx.update(schema.records).set({
         data: updatedData, version: existing.version + 1,
+        ...(notes.content !== undefined && { content: notes.content }),
         updatedBy: `${actor.agentClient}:${actor.actorName}`, actorLineage, updatedAt: new Date(),
       }).where(and(eq(schema.records.id, rowId), eq(schema.records.tableId, tableId),
         isNull(schema.records.deletedAt), eq(schema.records.version, existing.version))).returning();

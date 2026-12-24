@@ -17,7 +17,7 @@ const create = z.object({
   cards: selectedCards,
   expiresInDays: z.union([z.literal(7), z.literal(30), z.literal(90)]).nullish(),
 }).strict();
-const target = z.object({ linkId: z.string().uuid() }).strict();
+const target = z.object({ linkId: z.guid() }).strict();
 const reply = (data: unknown, status = 200) => NextResponse.json(data, { status, headers: publicHeaders });
 const missing = () => reply({ error: 'Recurso no disponible.' }, 404);
 

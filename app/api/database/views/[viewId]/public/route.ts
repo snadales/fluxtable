@@ -13,11 +13,11 @@ const { publicLinks: links, views } = schema;
 type Context = { params: Promise<{ viewId: string }> };
 const create = switches.partial().extend({
   expiresInDays: z.union([z.literal(7), z.literal(30), z.literal(90)]).nullish(),
-  hiddenFieldIds: z.array(z.string().uuid()).max(1000).default([]),
+  hiddenFieldIds: z.array(z.guid()).max(1000).default([]),
   fieldIds: linkSettings.shape.fieldIds.optional(),
   updatedAt: z.string().datetime().optional(),
 }).strict();
-const target = z.object({ linkId: z.string().uuid() }).strict();
+const target = z.object({ linkId: z.guid() }).strict();
 const reply = (data: unknown, status = 200) => NextResponse.json(data, { status, headers: publicHeaders });
 const missing = () => reply({ error: 'Recurso no disponible.' }, 404);
 

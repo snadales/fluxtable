@@ -168,8 +168,8 @@ it('aplica filtros v0, orden, porcentaje y la misma proyección en JSON, búsque
   });
   expect((await (await read(url, '?q=confidencial')).json()).rows).toEqual([]);
   expect((await (await read(url, '?q=Mar')).json()).rows).toEqual([['María', '45 %']]);
-  expect(await (await read(url, '?format=csv')).text()).toBe('"Cliente","Avance"\r\n"María","45 %"\r\n"\'=1+1","3 %"\r\n');
-  expect(await (await read(url, '?format=csv&q=secreto')).text()).toBe('"Cliente","Avance"\r\n');
+  expect(await (await read(url, '?format=csv')).text()).toBe('"Cliente";"Avance"\r\n"María";"45 %"\r\n"\'=1+1";"3 %"\r\n');
+  expect(await (await read(url, '?format=csv&q=secreto')).text()).toBe('"Cliente";"Avance"\r\n');
   const [stored] = await db().select().from(s.publicLinks).where(eq(s.publicLinks.id, link.id));
   expect(stored).toMatchObject({ hits: 5, csvDownloads: 2 });
 });

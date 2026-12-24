@@ -1,3 +1,17 @@
+// Política objetivo en modo informe: el navegador avisa en consola y no bloquea nada (#123).
+// frame-ancestors no aplica en este modo y sigue en la política vigente.
+const reportOnlyCsp = [
+  "default-src 'self'",
+  "script-src 'self' 'unsafe-inline'",
+  "style-src 'self' 'unsafe-inline'",
+  "font-src 'self'",
+  "img-src 'self' data: blob:",
+  "connect-src 'self'",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+].join('; ');
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   output: 'standalone',
@@ -48,6 +62,10 @@ const nextConfig = {
               "base-uri 'self'",
               "form-action 'self'",
             ].join('; '),
+          },
+          {
+            key: 'Content-Security-Policy-Report-Only',
+            value: reportOnlyCsp,
           },
         ],
       },

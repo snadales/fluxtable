@@ -6,6 +6,10 @@ import { biCacheManager } from '@/lib/bi/analytics/cache-manager';
 import { biPoolManager, BiSourceType } from '@/lib/bi/connectors/pool-manager';
 import { db } from '@/db';
 import { sql } from 'drizzle-orm';
+import { fields, tables } from '@/db/schema';
+import { and, eq, isNull } from 'drizzle-orm';
+import { optionLabels } from '@/lib/bi/option-labels';
+import { BiViewsGenerator } from '@/lib/bi/generators/views-generator';
 import { hasRole } from '@/lib/auth/database-access';
 import { denyRelation } from '@/lib/auth/relation-access';
 import { bindQuery, localRelation, validQueryStructure } from '@/lib/bi/analytics/query-policy';
@@ -109,6 +113,9 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    // Los datos conservan el identificador (filtros cruzados); las etiquetas viajan aparte.
+    const labels = sourceType === 'local_baserow' && body.queryConfig ? await dimensionLabels(body.queryConfig) : undefined;
+
     // 1. Revisar Caché
     const cacheKey = biCacheManager.generateKey(sourceType, targetSql, targetParams, body.filters);
     if (useCache) {
@@ -117,6 +124,7 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({
           data: cached.data,
           columns: cached.columns,
+          labels,
           meta: {
             durationMs: 1,
             cached: true,
@@ -157,6 +165,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({
       data: rows,
       columns,
+      labels,
       meta: {
         durationMs,
         cached: false,
@@ -167,6 +176,18 @@ export async function POST(req: NextRequest) {
   } catch (err) {
     return queryError(err);
   }
+}
+
+async function dimensionLabels(config: { tableOrView: string } & Parameters<typeof optionLabels>[1]) {
+  const relation = localRelation(config.tableOrView);
+  const prefix = relation?.namespace === 'bi_views' ? /^tbl_.+_([a-f0-9]{8})$/.exec(relation.name)?.[1] : undefined;
+  if (!prefix) return undefined;
+  const found = await db.select({ id: tables.id, name: tables.name }).from(tables)
+    .where(sql`left(${tables.id}::text, 8) = ${prefix}`);
+  const table = found.find(t => BiViewsGenerator.viewName(t.id, t.name) === relation!.name);
+  if (!table) return undefined;
+  const columns = await db.select().from(fields).where(and(eq(fields.tableId, table.id), isNull(fields.deletedAt)));
+  return optionLabels(columns, config, name => BiViewsGenerator.sanitizeIdentifier(name));
 }
 
 // El detalle (SQL, mensaje de la base) queda solo en el registro del servidor.

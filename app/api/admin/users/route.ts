@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm';
+import { eq, isNull } from 'drizzle-orm';
 import { z } from 'zod';
 import { requireSuperadmin } from '@/lib/auth/auth-guard';
 import { NextRequest, NextResponse } from 'next/server';
@@ -9,7 +9,7 @@ export async function GET(request: NextRequest) {
   if (!guard.authenticated) return guard.response;
   try {
     const allUsers = await db.select().from(schema.users);
-    const allWorkspaces = await db.select().from(schema.workspaces);
+    const allWorkspaces = await db.select().from(schema.workspaces).where(isNull(schema.workspaces.deletedAt));
     const allMemberships = await db.select().from(schema.workspaceMembers);
 
     const result = allUsers.map((u) => {
@@ -26,11 +26,9 @@ export async function GET(request: NextRequest) {
         email: u.email,
         name: u.name || 'Usuario',
         role: u.role,
-        workspaces: userWorkspaces.length > 0 ? userWorkspaces : ['Principal', 'General'],
-        lastLogin: '11/17/2026 8:06 AM',
-        signedUp: '10/09/2026 4:55 PM',
+        workspaces: userWorkspaces,
+        signedUp: u.createdAt.toISOString(),
         isActive: u.isActive,
-        is2FA: false,
       };
     });
 
@@ -42,7 +40,7 @@ export async function GET(request: NextRequest) {
 }
 
 const UpdateUserSchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   role: z.enum(['superadmin', 'member', 'pending', 'shared']).optional(),
   isActive: z.boolean().optional(),
 });

@@ -14,6 +14,8 @@ export async function GET() {
       framework: 'Next.js 15 (React 19)',
       runtime: 'Node.js',
       nodo: process.env.HOSTNAME || 'zbook',
+      // Vacía en producción; «Prueba» en la segunda instancia (#137).
+      etiqueta: process.env.FLUXTABLE_ENV_LABEL || '',
       timestamp: new Date().toISOString(),
     },
     {

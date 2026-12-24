@@ -1,0 +1,80 @@
+# Ambiente «Prueba» de FluxTable (snadales/fluxtable#137). Usar siempre con scripts/qa/qa.sh.
+# Proyecto, contenedores, base, adjuntos, red y claves propios: no comparte nada con producción.
+name: fluxtable-qa
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: fluxtable-qa-db
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      POSTGRES_DB: fluxtable_qa
+      POSTGRES_USER: fluxtable_qa
+      POSTGRES_PASSWORD: ${QA_POSTGRES_PASSWORD:?falta la clave de la base de prueba}
+    volumes:
+      - postgres:/var/lib/postgresql/data
+    networks: [interna]
+    deploy:
+      resources:
+        limits: { cpus: "1", memory: 512M }
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U fluxtable_qa -d fluxtable_qa"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    logging: *default-logging
+
+  app:
+    image: ${QA_IMAGE:?falta la imagen a probar}
+    pull_policy: never
+    container_name: fluxtable-qa-app
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    depends_on:
+      postgres: { condition: service_healthy }
+    ports:
+      - "127.0.0.1:${QA_PORT:-8197}:3000"
+    environment:
+      NODE_ENV: production
+      FLUXTABLE_ENV_LABEL: Prueba
+      DATABASE_URL: postgresql://fluxtable_qa:${QA_POSTGRES_PASSWORD}@postgres:5432/fluxtable_qa
+      APP_SECRET: ${QA_APP_SECRET:?falta APP_SECRET de prueba}
+      STORAGE_DRIVER: local
+      LOCAL_STORAGE_PATH: /app/storage/uploads
+      PASSWORD_LOGIN_ENABLED: "true"
+      APP_URL: ${QA_APP_URL:-http://localhost:8197}
+      # Solo cuando el dueño cree la aplicación de Cloudflare Access de prueba.
+      CF_ACCESS_TEAM_DOMAIN: ${QA_CF_ACCESS_TEAM_DOMAIN:-}
+      CF_ACCESS_AUD: ${QA_CF_ACCESS_AUD:-}
+      TZ: America/Santiago
+    volumes:
+      - uploads:/app/storage/uploads
+      - ./seed.cjs:/app/qa/seed.cjs:ro
+    networks: [interna]
+    deploy:
+      resources:
+        limits: { cpus: "1", memory: 768M }
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://127.0.0.1:3000/api/v1/salud"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    logging: *default-logging
+
+volumes:
+  postgres:
+  uploads:
+
+networks:
+  interna:
+    driver: bridge
+    driver_opts:
+      # Sin salida a Internet: la instancia no puede llamar webhooks ni servicios externos.
+      com.docker.network.bridge.enable_ip_masquerade: "false"

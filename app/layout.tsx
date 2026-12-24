@@ -1,5 +1,12 @@
 import type { Metadata, Viewport } from 'next';
+import '@fontsource/manrope/400.css';
+import '@fontsource/manrope/500.css';
+import '@fontsource/manrope/600.css';
+import '@fontsource/manrope/700.css';
+import '@fontsource/jetbrains-mono/400.css';
+import '@fontsource/jetbrains-mono/600.css';
 import './globals.css';
+import { EnvBanner } from '@/components/env-banner';
 import { RegisterPwa } from '@/components/pwa/register';
 
 const appName = process.env.NEXT_PUBLIC_APP_NAME || 'FluxTable';
@@ -26,16 +33,9 @@ export default function RootLayout({
 }) {
   return (
     <html lang="es">
-      <head>
-        <link rel="preconnect" href="https://fonts.googleapis.com" />
-        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
-        <link
-          href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap"
-          rel="stylesheet"
-        />
-      </head>
       <body className="min-h-screen bg-bg text-ink antialiased">
         <RegisterPwa />
+        <EnvBanner />
         {children}
       </body>
     </html>

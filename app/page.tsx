@@ -3,10 +3,17 @@
 import { dashboardPath, dashboardTab, navigate } from '@/lib/navigation';
 import { gridPath, readFilters, fitsLink } from '@/lib/grid-navigation';
 import { mobileGesture } from '@/lib/mobile-gestures';
-import { MobileRecords, RecordField } from '@/components/grid/mobile-records';
+import { SheetApply } from '@/components/grid/sheet-apply';
+import { MobileRecords } from '@/components/grid/mobile-records';
+import { FieldEditor } from '@/components/fields/field-editor';
+import { FieldValue, fieldText } from '@/components/fields/field-value';
+import { RecordForm } from '@/components/grid/record-form';
 import { decidedTextFields } from '@/lib/decided-text-fields';
 import { QuickNavigation } from '@/components/grid/quick-navigation';
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { createRowSaver, type Conflict, type ServerRow } from '@/lib/client/save-row';
+import { ConflictDialog } from '@/components/grid/conflict-dialog';
+import { createNoteSaver, patchNotes } from '@/lib/client/notes';
 import { DataGrid, ColumnDef, RowData } from '@/components/grid/data-grid';
 import { CalendarView } from '@/components/calendar/calendar-view';
 import { FilterPopover, FilterCondition } from '@/components/grid/filter-popover';
@@ -37,6 +44,7 @@ import { DocumentTabBar, DocumentTab } from '@/components/navigation/document-ta
 import { CommentsDrawer } from '@/components/comments/comments-drawer';
 import { AuditLogDrawer } from '@/components/audit/audit-log-drawer';
 import { DrawerImageGallery, extractImageUrls, isWebUrl } from '@/components/ui/image-preview';
+import { Dialog } from '@/components/ui/dialog';
 import { KpiRecipeModal } from '@/components/modals/kpi-recipe-modal';
 import { NewModuleModal } from '@/components/modals/new-module-modal';
 import { NewFolderModal } from '@/components/modals/new-folder-modal';
@@ -49,10 +57,12 @@ import {
   ChevronDown, Folder, Palette, LayoutDashboard,
   Webhook, History, Layers, MoreHorizontal, MessageSquare
 } from 'lucide-react';
-import { Badge } from '@/components/ui/badge';
+import { KanbanView } from '@/components/views/kanban-view';
 import { ProgressBar } from '@/components/ui/progress-bar';
 import { Rating } from '@/components/ui/rating';
-import { formatCurrency, formatDate, formatNumber } from '@/lib/formatters';
+import { isNumericColumn, toCsv } from '@/lib/csv';
+import { authorFields } from '@/lib/actor-label';
+import { RecordAuthors } from '@/components/grid/record-authors';
 
 const DEFAULT_COLUMNS: ColumnDef[] = [
   { id: 'Código Contenedor', name: 'Código Contenedor', type: 'text', width: 170, isPrimary: true },
@@ -99,13 +109,89 @@ export default function HomePage() {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedRecord, setSelectedRecord] = useState<RowData | null>(null);
   const recordId = selectedRecord?.id;
+
+  // Escrituras en serie por registro, con la versión conocida de cada uno.
+  const [rowSaver] = useState(createRowSaver);
+  const { versions } = rowSaver;
+
+  // La fila mostrada queda igual a la versión del servidor, salvo lo que aún se está enviando.
+  const applyServerRow = (rowId: string, server: ServerRow, pending = new Set<string>()) => {
+    const apply = (r: RowData): RowData => ({
+      ...r,
+      version: server._version ?? r.version,
+      data: {
+        ...r.data,
+        ...Object.fromEntries(Object.keys(r.data)
+          .filter((key) => server[key] !== undefined && !pending.has(key))
+          .map((key) => [key, server[key]])),
+      },
+      content: server._content !== undefined ? server._content ?? '' : r.content,
+      ...(server._updated_at !== undefined && authorFields(server)),
+    });
+    setRows((prev) => prev.map((r) => (r.id === rowId ? apply(r) : r)));
+    setSelectedRecord((prev) => (prev?.id === rowId ? apply(prev) : prev));
+  };
+
+  // Un aviso de conflicto a la vez.
+  const [conflict, setConflict] = useState<(Conflict & { resolve: (answer: 'mine' | 'theirs') => void }) | null>(null);
+  const conflictTurn = useRef<Promise<unknown>>(Promise.resolve());
+  const askConflict = (data: Conflict) => {
+    const answer = conflictTurn.current.then(() => new Promise<'mine' | 'theirs'>((resolve) => {
+      setConflict({ ...data, resolve: (choice) => { setConflict(null); resolve(choice); } });
+    }));
+    conflictTurn.current = answer;
+    return answer;
+  };
+  const [, setNoteTick] = useState(0);
+  const [notes] = useState(() => createNoteSaver(
+    (rowId, tableId, content, base) => rowSaver.queue(rowId, async () => {
+      const result = await patchNotes({
+        url: `/api/database/rows/table/${tableId}/${rowId}?user_field_names=true`,
+        content, base, version: versions.get(rowId),
+      });
+      if (result.version) versions.set(rowId, result.version);
+      if (result.conflicted) rowSaver.markStale(rowId);
+      if (result.row) applyServerRow(rowId, result.row);
+      if (result.ok) {
+        const apply = (r: RowData) => ({ ...r, content });
+        setRows((prev) => prev.map((r) => (r.id === rowId ? apply(r) : r)));
+        setSelectedRecord((prev) => (prev?.id === rowId ? apply(prev) : prev));
+      }
+      return result;
+    }),
+    () => setNoteTick((n) => n + 1),
+  ));
+
+  // Cambio de registro o cierre: primero se guardan las notas pendientes.
+  const openRecord = async (next: RowData | null) => {
+    if (recordId && recordId !== next?.id && !(await notes.flush(recordId))) {
+      setNotice('No se guardaron las notas; el registro sigue abierto.');
+      return;
+    }
+    setSelectedRecord(next);
+  };
+  const openRecordRef = useRef(openRecord);
+  openRecordRef.current = openRecord;
+
+  // Salidas que no pasan por openRecord (navegar a otra tabla o vista).
+  useEffect(() => {
+    if (!recordId) return;
+    return () => { void notes.flush(recordId).then((ok) => { if (!ok) setNotice('No se guardaron las notas de un registro. Ábrelo para reintentar.'); }); };
+  }, [recordId, notes]);
+
+  useEffect(() => {
+    const warn = (event: BeforeUnloadEvent) => { if (notes.hasPending()) event.preventDefault(); };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [notes]);
+
   useEffect(() => {
     if (!recordId) return;
     const previous = document.activeElement as HTMLElement | null;
     const closeButton = document.querySelector<HTMLElement>('[aria-label="Cerrar registro"]');
     closeButton?.focus();
     function close(event: KeyboardEvent) {
-      if (event.key === 'Escape' && !document.querySelector('dialog[open]')) setSelectedRecord(null);
+      if (event.key === 'Escape' && !document.querySelector('dialog[open]')) void openRecordRef.current(null);
     }
     window.addEventListener('keydown', close);
     return () => {
@@ -477,6 +563,7 @@ export default function HomePage() {
               isPrimary: !!f.isPrimary,
               options: f.options || {},
               protegido: f.protegido ?? undefined,
+              required: !!f.required,
             }));
             setColumns(currentCols);
           } else {
@@ -501,12 +588,13 @@ export default function HomePage() {
           return {
             id: r.id,
             order: parseFloat(r.order) || 1,
-            version: r.version || 1,
+            version: r._version,
             data: rowData,
-            content: r.content || '## Bitácora de Registro\nNotas y documentación adjunta.',
-            actorLineage: r._actor_lineage || {},
+            content: r._content ?? '',
+            ...authorFields(r),
           };
         });
+        mappedRows.forEach((r) => versions.set(r.id, r.version));
         setRows(mappedRows);
         return mappedRows;
       } else if (request === dataRequest.current) {
@@ -521,7 +609,7 @@ export default function HomePage() {
         setLoadedTable(targetId);
       }
     }
-  }, [currentTableId]);
+  }, [currentTableId, versions]);
 
   // Cargar workspaces
   const loadWorkspaces = useCallback(async () => {
@@ -726,6 +814,7 @@ export default function HomePage() {
 
   const [pendingPath, setPendingPath] = useState<string | null>(null);
   const [notice, setNotice] = useState('');
+  const [focusRowId, setFocusRowId] = useState<string | null>(null);
   const dashboardLoading = useDashboardStore(s => s.isLoading);
   const dashboard = useDashboardStore(s => s.activeDashboard);
   const dashboardTabId = useDashboardStore(s => s.activeTabId);
@@ -956,9 +1045,19 @@ export default function HomePage() {
 
   // 2. Manejo de actualización de celdas con guardado asíncrono
   // `visto` es la fila tal como se mostraba al decidir (el panel de detalle guarda su propia copia).
+  /** Nombre visible de un registro: su campo principal, nunca el identificador interno. */
+  const recordTitle = (row: RowData) => {
+    const primary = columns.find((c) => c.isPrimary) ?? columns[0];
+    return primary && row.data[primary.id] ? fieldText(primary, row.data[primary.id]) : 'Registro';
+  };
+
   const handleCellChange = async (rowId: string, colId: string, newValue: any,
     visto = rows.find((r) => r.id === rowId)) => {
     if (!canEdit) return;
+    const column = columns.find((c) => c.id === colId);
+    const before = visto?.data[colId];
+    // Cerrar el editor sin cambiar nada no es una edición.
+    if (!column?.protegido && (before ?? '') === (newValue ?? '')) return;
     const textosVistos = columns.some((c) => c.id === colId && c.protegido)
       ? Object.fromEntries(decidedTextFields.map((name) => [name, visto?.data[name]]))
       : undefined;
@@ -968,7 +1067,6 @@ export default function HomePage() {
         if (r.id === rowId) {
           return {
             ...r,
-            version: r.version + 1,
             data: {
               ...r.data,
               [colId]: newValue,
@@ -983,92 +1081,81 @@ export default function HomePage() {
 
     // Guardado en segundo plano
     setSyncStatus('saving');
-    try {
-      const patchRes = await fetch(`/api/database/rows/table/${currentTableId}/${rowId}?user_field_names=true`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ [colId]: newValue, textos_vistos: textosVistos }),
-      });
-      if (patchRes.ok) {
-        // El servidor puede reiniciar campos protegidos (p. ej. la aprobación al editar el texto).
-        const saved = await patchRes.json();
-        const reset = Object.fromEntries(columns
-          .filter((c) => c.protegido && c.id !== colId && saved[c.id] !== undefined)
-          .map((c) => [c.id, saved[c.id]]));
-        const apply = <T extends RowData>(r: T): T => ({ ...r, data: { ...r.data, ...reset } });
-        setRows((prev) => prev.map((r) => (r.id === rowId ? apply(r) : r)));
-        setSelectedRecord((prev) => (prev?.id === rowId ? apply(prev) : prev));
-        setSyncStatus('saved');
-      } else {
-        setSyncStatus('error');
-        if (patchRes.status === 409) {
-          const { error, message } = await patchRes.json().catch(() => ({}));
-          // Lo mostrado quedó atrás: se recarga para que la persona decida sobre lo vigente.
-          const fresh = (await loadData())?.find((r) => r.id === rowId);
-          if (fresh) setSelectedRecord((prev) => (prev?.id === rowId ? fresh : prev));
-          if (error === 'SEEN_TEXT_MISMATCH') window.alert(message);
-        }
-      }
-    } catch (e) {
-      console.error('Error guardando celda:', e);
-      setSyncStatus('error');
+    const result = await rowSaver.saveRow(rowId, {
+      url: `/api/database/rows/table/${currentTableId}/${rowId}?user_field_names=true`,
+      changes: { [colId]: newValue },
+      base: { [colId]: before },
+      extra: { textos_vistos: textosVistos },
+      ask: askConflict,
+    });
+    if (result.status !== 'error') {
+      // Incluye los campos protegidos que el servidor reinicia (p. ej. la aprobación al editar el texto).
+      applyServerRow(rowId, result.row, result.pending);
+      setSyncStatus('saved');
+      return;
+    }
+    setSyncStatus('error');
+    if (result.code === 'SEEN_TEXT_MISMATCH' || result.code?.startsWith('CONFLICT_')) {
+      // Lo mostrado quedó atrás: se recarga para que la persona decida sobre lo vigente.
+      const fresh = (await loadData())?.find((r) => r.id === rowId);
+      if (fresh) setSelectedRecord((prev) => (prev?.id === rowId ? fresh : prev));
+      if (result.code === 'SEEN_TEXT_MISMATCH') window.alert(result.message);
     }
   };
 
   // 3. Añadir nueva fila
-  const handleAddRow = async (open = false) => {
-    if (!canEdit) return;
+  // Solo se envía lo que la persona escribió o lo que fija el contexto (p. ej. el día del calendario).
+  const handleAddRow = async (
+    values: Record<string, unknown> = {},
+    open = false,
+  ): Promise<{ row: RowData } | { error: string; fieldId?: string }> => {
+    if (!canEdit) return { error: 'No tienes permiso para crear registros.' };
     setSyncStatus('saving');
-    const newPayload: Record<string, any> = {};
-    columns.forEach((c) => {
-      if (c.type === 'number' && c.options?.format === 'percent') {
-        newPayload[c.id] = null;
-      } else if (c.isPrimary) {
-        newPayload[c.id] = `${c.name.toUpperCase().slice(0, 4)}-${Math.floor(100000 + Math.random() * 900000)}`;
-      } else if (c.type === 'currency' || c.type === 'number') {
-        newPayload[c.id] = 1000;
-      } else if (c.type === 'select') {
-        const firstOpt = c.options?.options?.[0]?.id || c.options?.options?.[0]?.value || '';
-        newPayload[c.id] = firstOpt;
-      } else if (c.type === 'progress') {
-        newPayload[c.id] = 10;
-      } else if (c.type === 'rating') {
-        newPayload[c.id] = 4;
-      } else if (c.type === 'date') {
-        newPayload[c.id] = new Date().toISOString().split('T')[0];
-      } else if (c.type === 'boolean') {
-        newPayload[c.id] = false;
-      } else {
-        newPayload[c.id] = '';
-      }
-    });
 
     try {
       const res = await fetch(`/api/database/rows/table/${currentTableId}?user_field_names=true`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(newPayload),
+        body: JSON.stringify(values),
       });
+      const created = await res.json().catch(() => null);
 
-      if (res.ok) {
-        const created = await res.json();
+      if (res.ok && created) {
         const newRow: RowData = {
           id: created.id,
           order: parseFloat(created.order) || rows.length + 1,
-          version: 1,
-          data: newPayload,
-          content: '## Nuevo Registro\nRegistro inicializado con éxito.',
+          version: created._version ?? 1,
+          data: Object.fromEntries(columns.map((c) => [c.id, created[c.id] ?? values[c.id] ?? ''])),
+          content: created._content ?? '',
+          ...authorFields(created),
         };
+        versions.set(newRow.id, newRow.version);
         setRows((prev) => [newRow, ...prev]);
-        if (open) setSelectedRecord(newRow);
+        if (open) void openRecordRef.current(newRow);
         setSyncStatus('saved');
-      } else {
-        setSyncStatus('error');
+        return { row: newRow };
       }
+
+      setSyncStatus('error');
+      return created?.error === 'UNIQUE_FIELD_CONFLICT'
+        ? { error: 'Ya existe un registro con este valor.', fieldId: created.fieldId }
+        : { error: created?.message ?? 'No se pudo crear el registro.' };
     } catch (e) {
       console.error('Error creando fila:', e);
       setSyncStatus('error');
+      return { error: 'No se pudo guardar. Revisa la conexión.' };
     }
+  };
+
+  // Fila en blanco desde la grilla o el calendario: en teléfono se abre; en escritorio recibe el foco.
+  // Un doble clic o doble toque sobre «Nueva fila» es una sola intención (snadales/fluxtable#102).
+  const blankRow = useRef({ busy: false, at: 0 });
+  const addBlankRow = async (values: Record<string, unknown> = {}, open = false) => {
+    if (blankRow.current.busy || Date.now() - blankRow.current.at < 500) return;
+    blankRow.current = { busy: true, at: Date.now() };
+    const result = await handleAddRow(values, open).finally(() => { blankRow.current.busy = false; });
+    if ('error' in result) setNotice(result.error);
+    else if (!open) setFocusRowId(result.row.id);
   };
 
   // 4. Eliminar fila (Soft-delete hacia papelera)
@@ -1081,6 +1168,7 @@ export default function HomePage() {
       });
       if (res.ok) {
         setRows((prev) => prev.filter((r) => r.id !== rowId));
+        notes.discard(rowId);
         if (selectedRecord?.id === rowId) setSelectedRecord(null);
       }
     } catch (e) {
@@ -1105,22 +1193,16 @@ export default function HomePage() {
 
   // 6. Exportar a CSV con BOM compatible con Excel es-CL
   const handleExportCSV = () => {
-    const headers = visibleColumns.map((c) => `"${c.name.replace(/"/g, '""')}"`).join(';');
     const lines = processedRows.map((r) =>
-      visibleColumns
-        .map((c) => {
-          const val = r.data[c.id];
-          if (val === null || val === undefined) return '""';
-          if (c.type === 'select') {
-            const opt = c.options?.options?.find((o: any) => o.id === val);
-            return `"${(opt?.value || val).toString().replace(/"/g, '""')}"`;
-          }
-          return `"${val.toString().replace(/"/g, '""')}"`;
-        })
-        .join(';')
+      visibleColumns.map((c) => {
+        const val = r.data[c.id];
+        if (c.type !== 'select' && (c.type as string) !== 'multiselect') return val;
+        const label = (item: unknown) => c.options?.options?.find((o: any) => o.id === item)?.value ?? item;
+        return Array.isArray(val) ? val.map(label).join(', ') : label(val);
+      })
     );
 
-    const csvContent = '\uFEFF' + [headers, ...lines].join('\r\n');
+    const csvContent = toCsv(visibleColumns.map((c) => c.name), lines, visibleColumns.map((c) => isNumericColumn(c.type)));
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
@@ -1133,6 +1215,13 @@ export default function HomePage() {
   const processedRows = useMemo(() =>
     queryGrid(rows, columns, { op: filterOp, conditions: filters }, sorts, searchQuery),
   [rows, columns, filterOp, filters, sorts, searchQuery]);
+
+  useEffect(() => {
+    if (focusRowId && activeView === 'grid' && !processedRows.some((r) => r.id === focusRowId)) {
+      setNotice('Fila creada; los filtros actuales la ocultan.');
+      setFocusRowId(null);
+    }
+  }, [focusRowId, activeView, processedRows]);
 
   const renderIcon = (iconName: string, className: string = 'w-3.5 h-3.5') => {
     switch (iconName) {
@@ -1166,6 +1255,7 @@ export default function HomePage() {
 
   return (
     <div className="app-shell flex flex-col overflow-hidden bg-slate-50 dark:bg-slate-950">
+      {conflict && <ConflictDialog key={conflict.rowId} conflict={conflict} columns={columns} resolve={conflict.resolve} />}
       <QuickNavigation tables={tablesList} openTable={openTableTab} openDashboard={openDashboardTab} />
       {/* 0. Barra de Pestañas Global Multi-Documento (Issue #33) */}
       <DocumentTabBar
@@ -1453,7 +1543,8 @@ export default function HomePage() {
         </div>
       </header>
 
-      <div className="flex min-h-11 items-center gap-2 bg-surface px-3 lg:hidden">
+      <div className="table-head shrink-0">
+      <div className="table-picker flex min-h-11 items-center gap-2 bg-surface px-3 lg:hidden">
         <label className="min-w-0 flex-1">
           <span className="sr-only">Tabla actual</span>
           <select className="w-full min-h-11 truncate bg-surface font-bold text-ink" value={currentTableId}
@@ -1492,7 +1583,7 @@ export default function HomePage() {
                 {tbl.tags && tbl.tags.length > 0 && (
                   <div className="flex items-center gap-1 pl-1 hidden sm:flex">
                     {tbl.tags.slice(0, 2).map((t) => (
-                      <span key={t} className="text-[9px] font-mono px-1 py-0.2 rounded bg-slate-200 dark:bg-slate-700 text-slate-500">
+                      <span key={t} className="text-[11px] font-mono px-1 py-0.2 rounded bg-surface-sunken text-ink-2">
                         #{t}
                       </span>
                     ))}
@@ -1833,7 +1924,7 @@ export default function HomePage() {
             </button>
             {panel === 'Group' && (
               <div
-                data-toolbar-popover role="dialog" aria-label="Agrupar registros" className="absolute left-0 top-full mt-1.5 w-56 bg-surface border border-line rounded-xl shadow-xl py-1.5 z-50 text-xs font-medium text-ink"
+                data-toolbar-popover role="dialog" aria-label="Agrupar registros" className="toolbar-sheet absolute left-0 top-full mt-1.5 w-56 bg-surface border border-line rounded-xl shadow-xl py-1.5 z-50 text-xs font-medium text-ink"
                 onClick={(e) => e.stopPropagation()}
               >
                 <div className="px-3 py-1 text-[10px] font-bold text-ink-3 border-b border-line uppercase tracking-wider">
@@ -1869,6 +1960,7 @@ export default function HomePage() {
                     {groupByColumnId === col.id && <Check className="w-3.5 h-3.5" />}
                   </button>
                 ))}
+                <SheetApply onClose={() => setPanel(null)} />
               </div>
             )}
           </div>
@@ -2011,7 +2103,7 @@ export default function HomePage() {
           {canEdit && <button
             type="button"
             data-new-record
-            onClick={() => handleAddRow(window.innerWidth < 768)}
+            onClick={() => addBlankRow({}, window.innerWidth < 768)}
             className="max-md:fixed max-md:bottom-[calc(5rem+env(safe-area-inset-bottom))] max-md:right-4 max-md:z-30 flex shrink-0 items-center gap-1.5 px-3 py-1 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-md transition-colors shadow-sm"
           >
             <Plus className="w-3.5 h-3.5" />
@@ -2019,21 +2111,24 @@ export default function HomePage() {
           </button>}
         </div>
       </div>
+      </div>
 
-      <ViewActions key={savedGrid.selected?.id ?? 'grid'} grid={savedGrid} canEdit={canEdit} close={() => setPanel(null)} />
       {savedGrid.status && <p role="status" className="px-4 py-2 text-sm text-ink">{savedGrid.status}</p>}
       {filters.some(f => !columns.some(c => c.id === f.fieldId)) &&
         <p role="status" className="bg-amber-50 p-2 text-xs text-amber-900">Filtro inválido. Se ignoraron los campos que ya no existen.</p>}
-      {filters.length > 0 && <div className="flex shrink-0 items-center gap-2 overflow-x-auto whitespace-nowrap border-b border-line bg-surface px-4 py-2 text-xs">
-        {filters.map(filter => <button key={filter.id} className="rounded-full bg-blue-50 px-3 py-1 text-blue-900"
-          onClick={() => setFilters(filters.filter(f => f.id !== filter.id))}>
-          {filter.fieldId} {filter.value} ×
-        </button>)}
-        <button onClick={() => setFilters([])}>Limpiar</button>
-      </div>}
+      <div className="table-bars contents">
+        <ViewActions key={savedGrid.selected?.id ?? 'grid'} grid={savedGrid} canEdit={canEdit} close={() => setPanel(null)} />
+        {filters.length > 0 && <div className="flex shrink-0 items-center gap-2 overflow-x-auto whitespace-nowrap border-b border-line bg-surface px-4 py-2 text-xs">
+          {filters.map(filter => <button key={filter.id} className="rounded-full bg-blue-50 px-3 py-1 text-blue-900"
+            onClick={() => setFilters(filters.filter(f => f.id !== filter.id))}>
+            {filter.fieldId} {filter.value} ×
+          </button>)}
+          <button onClick={() => setFilters([])}>Limpiar</button>
+        </div>}
+      </div>
       {notice && <button className="bg-amber-50 text-amber-900 text-sm p-2" onClick={() => setNotice('')}>{notice} · Cerrar</button>}
       {/* Main Content Area */}
-      <main className="flex-1 overflow-auto p-4" onTouchStart={e => startGesture(e, 'records')}
+      <main className="table-main flex-1 overflow-auto p-4" onTouchStart={e => startGesture(e, 'records')}
         onTouchCancel={() => { touchOrigin.current = null; }}
         onTouchEnd={e => { if (endGesture(e, 'records') === 'refresh') void loadData(); }}>
         {isLoading ? (
@@ -2048,7 +2143,7 @@ export default function HomePage() {
           <>
             {activeView === 'grid' && !processedRows.length && <div className="rounded-xl border border-line bg-surface p-6 text-center text-sm">
               {rows.length ? <><p>No hay registros con estos filtros.</p><button className="text-accent" onClick={() => { setFilters([]); setSearchQuery(''); }}>Limpiar filtros</button></> :
-                <><p>No hay registros.</p>{canEdit && <button className="text-accent" onClick={() => handleAddRow(window.innerWidth < 768)}>Nueva fila</button>}</>}
+                <><p>No hay registros.</p>{canEdit && <button className="text-accent" onClick={() => addBlankRow({}, window.innerWidth < 768)}>Nueva fila</button>}</>}
             </div>}
             {activeView === 'grid' && <>
               {isPhone ? <MobileRecords columns={visibleColumns} rows={processedRows} open={setSelectedRecord} /> :
@@ -2061,8 +2156,10 @@ export default function HomePage() {
                   rowHeight={rowHeight}
                   groupByColumnId={groupByColumnId}
                   onCellChange={canEdit ? handleCellChange : undefined}
-                  onRowSelect={(row) => setSelectedRecord(row)}
-                  onAddRow={canEdit ? () => handleAddRow() : undefined}
+                  onRowSelect={(row) => void openRecord(row)}
+                  onAddRow={canEdit ? () => addBlankRow() : undefined}
+                  focusRowId={focusRowId}
+                  onRowFocused={() => setFocusRowId(null)}
                   onFilterByColumn={(colId) => {
                     setFilters((prev) => [
                       ...prev.filter((f) => f.fieldId !== colId),
@@ -2104,91 +2201,15 @@ export default function HomePage() {
 
             {/* VISTA KANBAN CON DRAG & DROP (Issue #27) */}
             {activeView === 'kanban' && (
-              <div className="flex gap-4 overflow-x-auto pb-4 h-full select-none">
-                {columns
-                  .find((c) => c.id === stackField)
-                  ?.options?.options?.map((opt: any) => {
-                    const columnRows = processedRows.filter((r) => stackField && r.data[stackField] === opt.id);
-                    const totalFob = columnRows.reduce((acc, r) => acc + (Number(r.data['Inversión FOB']) || 0), 0);
-
-                    return (
-                      <div
-                        key={opt.id}
-                        onDragOver={(e) => {
-                          e.preventDefault();
-                          e.dataTransfer.dropEffect = 'move';
-                        }}
-                        onDrop={(e) => {
-                          e.preventDefault();
-                          const rowId = e.dataTransfer.getData('text/plain');
-                          if (rowId) {
-                            if (stackField && canEdit) handleCellChange(rowId, stackField, opt.id);
-                          }
-                        }}
-                        className="w-72 shrink-0 flex flex-col bg-surface border border-line rounded-2xl p-3 shadow-2xs"
-                      >
-                        {/* Header de Columna Kanban */}
-                        <div className="flex items-center justify-between mb-3 px-1">
-                          <Badge label={opt.value} colorId={opt.color} />
-                          <span className="text-xs font-mono font-semibold text-ink-3">
-                            {columnRows.length}
-                          </span>
-                        </div>
-
-                        {/* Tarjetas Drag & Drop */}
-                        <div className="flex-1 space-y-2.5 overflow-y-auto">
-                          {columnRows.map((r) => (
-                            <div
-                              key={r.id}
-                              draggable={canEdit}
-                              onDragStart={(e) => {
-                                e.dataTransfer.setData('text/plain', r.id);
-                                e.dataTransfer.effectAllowed = 'move';
-                              }}
-                              onClick={() => setSelectedRecord(r)}
-                              className="p-3 bg-surface rounded-xl border border-line shadow-2xs hover:shadow-md hover:border-accent transition-all cursor-grab active:cursor-grabbing space-y-2"
-                            >
-                              <div className="flex items-center justify-between">
-                                <span className="font-mono text-xs font-bold text-ink">
-                                  {r.data['Código Contenedor']}
-                                </span>
-                                <Rating value={Number(r.data['Calificación Naviera'])} readOnly />
-                              </div>
-
-                              <div className="flex items-center justify-between text-xs font-mono">
-                                <span className="text-ink-3">Inversión FOB:</span>
-                                <span className="font-semibold text-ok">
-                                  {formatCurrency(r.data['Inversión FOB'], { currencySymbol: 'US$', precision: 2 }).formattedText}
-                                </span>
-                              </div>
-
-                              <div>
-                                <div className="flex justify-between text-[11px] text-ink-3 mb-1">
-                                  <span>Avance:</span>
-                                  <span>{r.data['Avance Logístico']}%</span>
-                                </div>
-                                <ProgressBar value={Number(r.data['Avance Logístico'])} showText={false} />
-                              </div>
-
-                              <div className="pt-1 border-t border-line flex justify-between text-[11px] text-ink-3">
-                                <span>Arribo:</span>
-                                <span className="font-mono">{formatDate(r.data['Fecha Estimada Arribo'])}</span>
-                              </div>
-                            </div>
-                          ))}
-                        </div>
-
-                        {/* Footer de Totales por Columna */}
-                        <div className="mt-3 pt-2.5 border-t border-line flex justify-between text-xs font-mono text-ink-3 px-1">
-                          <span>Total FOB:</span>
-                          <span className="font-bold text-ink">
-                            {formatCurrency(totalFob, { currencySymbol: 'US$', precision: 0 }).formattedText}
-                          </span>
-                        </div>
-                      </div>
-                    );
-                  })}
-              </div>
+              <KanbanView
+                columns={columns}
+                visibleColumns={visibleColumns}
+                rows={processedRows}
+                stackFieldId={stackField}
+                canEdit={canEdit}
+                onOpen={(row) => void openRecord(row)}
+                onMove={(rowId, fieldId, optionId) => void handleCellChange(rowId, fieldId, optionId)}
+              />
             )}
 
             {/* VISTA CALENDARIO MULTIESCALA (Issue #27) */}
@@ -2199,8 +2220,8 @@ export default function HomePage() {
                   key={dateField}
                   dateFieldId={dateField}
                   titleFieldId={columns.find(c => c.isPrimary)?.id ?? columns[0]?.id}
-                  onSelectRecord={(row) => setSelectedRecord(row)}
-                  onAddRecord={canEdit ? () => handleAddRow() : undefined}
+                  onSelectRecord={(row) => void openRecord(row)}
+                  onAddRecord={canEdit ? (day) => addBlankRow(dateField ? { [dateField]: day } : {}, true) : undefined}
                 />
               </div>
             )}
@@ -2213,81 +2234,17 @@ export default function HomePage() {
                     Registro de {metadata.tableName}
                   </h2>
                   <p className="text-xs text-ink-2 mt-1">
-                    Formulario schema-driven con validación de tipos y textos de ayuda.
+                    Solo se guarda lo que escribas; lo demás queda vacío.
                   </p>
                 </div>
 
-                <form
-                  onSubmit={async (e) => {
-                    e.preventDefault();
-                    await handleAddRow();
-                    setActiveView('grid');
-                  }}
-                  className="space-y-4 text-xs"
-                >
-                  {columns.map((col) => {
-                    const helpTexts: Record<string, string> = {
-                      'Código Contenedor': 'Identificador único estándar ISO 6346 (4 letras + 6 dígitos).',
-                      'Estado Embarque': 'Seleccione la fase operativa actual en la cadena logística.',
-                      'Inversión FOB': 'Valor total en dólares americanos sin flete ni seguro.',
-                      'Costo Final Puesto': 'Costo nacionalizado puesto en bodega central.',
-                      'Avance Logístico': 'Porcentaje estimado de completitud de la ruta.',
-                      'Calificación Naviera': 'Puntuación de 1 a 5 estrellas para la empresa de transporte.',
-                      'Fecha Estimada Arribo': 'Fecha tentativa de descarga en puerto de destino.',
-                    };
-
-                    const help = helpTexts[col.name] || `Ingrese el valor para el campo ${col.name}.`;
-
-                    return (
-                      <div key={col.id} className="space-y-1">
-                        <label className="block font-semibold text-ink">
-                          {col.name} {col.isPrimary && <span className="text-danger">*</span>}
-                        </label>
-                        
-                        {col.type === 'select' ? (
-                          <select className="w-full px-3 py-2 rounded-xl border border-line bg-surface-sunken text-xs text-ink outline-none focus:ring-2 focus:ring-accent">
-                            {col.options?.options?.map((o: any) => (
-                              <option key={o.id} value={o.id}>{o.value}</option>
-                            ))}
-                          </select>
-                        ) : col.type === 'date' ? (
-                          <input
-                            type="date"
-                            defaultValue={new Date().toISOString().split('T')[0]}
-                            className="w-full px-3 py-2 rounded-xl border border-line bg-surface-sunken text-xs text-ink outline-none focus:ring-2 focus:ring-accent"
-                          />
-                        ) : col.type === 'number' || col.type === 'currency' ? (
-                          <input
-                            type="number"
-                            placeholder={col.type === 'currency' ? '$ 0.00' : '0'}
-                            className="w-full px-3 py-2 rounded-xl border border-line bg-surface-sunken text-xs text-ink outline-none focus:ring-2 focus:ring-accent"
-                          />
-                        ) : (
-                          <input
-                            type="text"
-                            required={col.isPrimary}
-                            placeholder={`ej. Valor para ${col.name}`}
-                            className="w-full px-3 py-2 rounded-xl border border-line bg-surface-sunken text-xs text-ink outline-none focus:ring-2 focus:ring-accent"
-                          />
-                        )}
-
-                        {/* Texto de Ayuda / Descripción */}
-                        <p className="text-[11px] text-ink-3">
-                          {help}
-                        </p>
-                      </div>
-                    );
-                  })}
-
-                  <div className="pt-2">
-                    {canEdit && <button
-                      type="submit"
-                      className="w-full py-2.5 px-4 bg-accent hover:bg-accent-strong text-white font-semibold rounded-xl shadow-sm transition-colors"
-                    >
-                      Guardar y Crear Registro
-                    </button>}
-                  </div>
-                </form>
+                <RecordForm
+                  key={currentTableId}
+                  columns={columns}
+                  canEdit={canEdit}
+                  create={(values) => handleAddRow(values)}
+                  view={(row) => { setActiveView('grid'); void openRecord(row); }}
+                />
               </div>
             )}
 
@@ -2299,7 +2256,7 @@ export default function HomePage() {
       {selectedRecord && (
         <div role={isPhone ? 'dialog' : 'region'} aria-modal={isPhone || undefined} aria-label="Detalle del registro"
           onTouchStart={e => startGesture(e, 'detail')} onTouchCancel={() => { touchOrigin.current = null; }}
-          onTouchEnd={e => { if (endGesture(e, 'detail') === 'back') setSelectedRecord(null); }}
+          onTouchEnd={e => { if (endGesture(e, 'detail') === 'back') void openRecord(null); }}
           onKeyDown={event => {
             if (!isPhone || event.key !== 'Tab') return;
             const controls = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href]')).filter(element => element.getClientRects().length > 0);
@@ -2316,7 +2273,7 @@ export default function HomePage() {
             <div>
               <span className="text-[10px] font-mono text-slate-400 uppercase">Detalle del Registro</span>
               <h3 className="font-bold text-sm text-slate-900 dark:text-white line-clamp-2">
-                {String(selectedRecord.data[columns[0]?.id] || selectedRecord.data['nombre'] || selectedRecord.data['Código Contenedor'] || selectedRecord.id)}
+                {recordTitle(selectedRecord)}
               </h3>
             </div>
             <div className="flex items-center gap-1">
@@ -2326,7 +2283,7 @@ export default function HomePage() {
                   setActiveCommentTarget({
                     type: 'row',
                     id: selectedRecord.id,
-                    title: `Fila ${selectedRecord.data['Código Contenedor'] || selectedRecord.id}`,
+                    title: `Fila ${recordTitle(selectedRecord)}`,
                   });
                   setShowCommentsDrawer(true);
                 }}
@@ -2346,7 +2303,7 @@ export default function HomePage() {
               <button
                 type="button"
                 aria-label="Cerrar registro"
-                onClick={() => setSelectedRecord(null)}
+                onClick={() => void openRecord(null)}
                 className="p-1 rounded-md text-slate-400 hover:text-slate-600 hover:bg-slate-100 dark:hover:bg-slate-800"
               >
                 <X className="w-4 h-4" />
@@ -2363,36 +2320,26 @@ export default function HomePage() {
                   if (!allImgs.includes(u)) allImgs.push(u);
                 }
               }
-              const rowTitle = String(selectedRecord.data[columns[0]?.id] || selectedRecord.data['nombre'] || 'Producto');
+              const rowTitle = recordTitle(selectedRecord);
               return <DrawerImageGallery urls={allImgs} title={rowTitle} />;
             })()}
 
             {isPhone && canEdit && <div className="space-y-4">
-              {columns.filter(c => c.type !== 'formula').map(c => <RecordField key={selectedRecord.id + ':' + c.id + ':' + String(selectedRecord.data[c.id])}
+              {columns.map(c => <FieldEditor key={selectedRecord.id + ':' + c.id + ':' + String(selectedRecord.data[c.id])}
                 column={c} value={selectedRecord.data[c.id]} save={value => handleCellChange(selectedRecord.id, c.id, value, selectedRecord)} />)}
             </div>}
             <div className="space-y-2.5 text-xs">
-              {columns.filter(c => !isPhone || !canEdit || c.type === "formula" || extractImageUrls(selectedRecord.data[c.id], c.name).length > 0 || isWebUrl(selectedRecord.data[c.id])).map((c: any) => {
+              {columns.filter(c => !isPhone || !canEdit || isWebUrl(selectedRecord.data[c.id])).map((c: any) => {
                 const val = selectedRecord.data[c.id];
                 if (val === null || val === undefined || val === '') return null;
-                if (extractImageUrls(val, c.name).length > 0) return null;
+                if (c.type !== 'attachment' && extractImageUrls(val, c.name).length > 0) return null;
                 if (c.name === 'content_hash' || c.name === 'variantes_json') return null;
 
-                let rendered: React.ReactNode = <span className="text-slate-700 dark:text-slate-200 break-words whitespace-pre-wrap">{String(val)}</span>;
-                if (c.type === 'number') {
-                  rendered = <span className="font-mono">{formatNumber(val, c.options?.format)}</span>;
-                } else if (c.type === 'currency') {
-                  const { formattedText } = formatCurrency(val, c.options);
-                  rendered = <span className="font-mono font-semibold text-emerald-600 dark:text-emerald-400">{formattedText}</span>;
-                } else if (c.type === 'select') {
-                  const opt = c.options?.options?.find((o: any) => o.id === val || o.value === val);
-                  rendered = opt ? <Badge label={opt.value} colorId={opt.color} /> : <span>{String(val)}</span>;
-                } else if (c.type === 'boolean') {
-                  rendered = <span className="font-mono">{val ? 'Sí' : 'No'}</span>;
-                } else if (c.type === 'progress') {
+                let rendered: React.ReactNode = <span className="text-ink"><FieldValue column={c} value={val} /></span>;
+                if (c.type === 'progress') {
                   rendered = <ProgressBar value={Number(val)} />;
                 } else if (c.type === 'rating') {
-                  rendered = <Rating value={Number(val)} readOnly />;
+                  rendered = <Rating label="Calificación" value={Number(val)} readOnly />;
                 } else if (isWebUrl(val)) {
                   rendered = (
                     <a href={String(val).trim()} target="_blank" rel="noopener noreferrer" className="text-accent hover:underline break-all">
@@ -2423,50 +2370,33 @@ export default function HomePage() {
                 aria-label="Notas y bitácora"
                 readOnly={!canEdit}
                 rows={6}
-                value={selectedRecord.content || ''}
-                onChange={(e) => {
-                  const newContent = e.target.value;
-                  setSelectedRecord((prev) => prev ? { ...prev, content: newContent } : null);
-                  setRows((prev) =>
-                    prev.map((r) => (r.id === selectedRecord.id ? { ...r, content: newContent } : r))
-                  );
-                }}
-                className="w-full text-xs font-mono p-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 focus:outline-none focus:ring-1 focus:ring-blue-500 text-slate-700 dark:text-slate-200"
+                maxLength={100000}
+                placeholder={canEdit ? 'Escribe notas sobre este registro…' : 'Sin notas'}
+                value={notes.dirty(selectedRecord.id)
+                  ? notes.get(selectedRecord.id)!.draft
+                  : selectedRecord.content ?? ''}
+                onChange={(e) => notes.edit(selectedRecord.id, currentTableId, e.target.value, selectedRecord.content ?? '')}
+                onBlur={() => void notes.flush(selectedRecord.id)}
+                className="w-full text-base md:text-xs font-mono p-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 focus:outline-none focus:ring-1 focus:ring-blue-500 text-slate-700 dark:text-slate-200 placeholder:text-slate-400"
               />
+              <p role="status" aria-label="Estado de las notas" className="text-[11px] text-ink-2">
+                {notes.get(selectedRecord.id)?.status === 'saving' && 'Guardando…'}
+                {notes.get(selectedRecord.id)?.status === 'saved' && 'Guardado'}
+                {notes.get(selectedRecord.id)?.status === 'error' && <>
+                  {notes.get(selectedRecord.id)?.message} ·{' '}
+                  <button type="button" onClick={() => void notes.flush(selectedRecord.id)} className="min-h-11 font-semibold text-accent">Reintentar</button>
+                </>}
+              </p>
             </div>
 
-            {/* Trazabilidad y Auditoría de Agentes */}
+            {/* Trazabilidad */}
             <div className="pt-3 border-t border-slate-100 dark:border-slate-800 text-[11px] text-slate-500 space-y-2">
               <div className="flex items-center justify-between">
-                <span className="font-bold text-slate-700 dark:text-slate-300">Trazabilidad de Agentes</span>
+                <span className="font-bold text-slate-700 dark:text-slate-300">Trazabilidad</span>
                 <span className="font-mono text-[10px] text-slate-400">v{selectedRecord.version}</span>
               </div>
               
-              {/* Creado por */}
-              <div className="p-2 rounded-lg bg-purple-50/60 dark:bg-purple-950/30 border border-purple-200/60 space-y-0.5">
-                <div className="flex items-center justify-between text-[10px] text-purple-600 font-semibold uppercase">
-                  <span>🤖 Origen / Ingesta:</span>
-                  <span>{selectedRecord.actorLineage?.createdBy?.timestamp ? new Date(selectedRecord.actorLineage.createdBy.timestamp).toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit' }) : '14:20'}</span>
-                </div>
-                <div className="font-semibold text-purple-900 dark:text-purple-200 truncate">
-                  {selectedRecord.actorLineage?.createdBy?.name 
-                    ? `${selectedRecord.actorLineage.createdBy.actor}: ${selectedRecord.actorLineage.createdBy.name}` 
-                    : selectedRecord.createdBy || 'agent: Antigravity (Gemini 2.5 Flash)'}
-                </div>
-              </div>
-
-              {/* Modificado por */}
-              <div className="p-2 rounded-lg bg-amber-50/60 dark:bg-amber-950/30 border border-amber-200/60 space-y-0.5">
-                <div className="flex items-center justify-between text-[10px] text-amber-600 font-semibold uppercase">
-                  <span>🧠 Edición / Normalización:</span>
-                  <span>{selectedRecord.actorLineage?.updatedBy?.timestamp ? new Date(selectedRecord.actorLineage.updatedBy.timestamp).toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit' }) : '15:10'}</span>
-                </div>
-                <div className="font-semibold text-amber-900 dark:text-amber-200 truncate">
-                  {selectedRecord.actorLineage?.updatedBy?.name 
-                    ? `${selectedRecord.actorLineage.updatedBy.actor}: ${selectedRecord.actorLineage.updatedBy.name}` 
-                    : selectedRecord.updatedBy || 'agent: Antigravity (Gemini 2.5 Flash)'}
-                </div>
-              </div>
+              <RecordAuthors record={selectedRecord} />
 
               {/* Botón Ver Historial */}
               {canManage && <button
@@ -2493,57 +2423,45 @@ export default function HomePage() {
         <button onClick={() => setIsSidebarOpen(value => !value)} aria-expanded={isSidebarOpen}><MoreHorizontal size={20} />Más</button>
       </nav>
       {/* Modal de Papelera */}
-      {showTrashModal && (
-        <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-2xl w-full max-w-lg overflow-hidden flex flex-col max-h-[80vh]">
-            <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <Trash2 className="w-4 h-4 text-red-500" />
-                <h3 className="font-bold text-sm text-slate-900 dark:text-white">Papelera de Registros</h3>
+      <Dialog
+        open={showTrashModal}
+        onClose={() => setShowTrashModal(false)}
+        title="Papelera de Registros"
+        icon={<Trash2 className="w-4 h-4 text-red-500" />}
+        className="dark:bg-slate-900 dark:text-slate-100 dark:border-slate-800"
+      >
+          <div className="p-5 min-h-0 overflow-y-auto space-y-3 flex-1 text-xs">
+            {trashItems.length === 0 ? (
+              <div className="text-center py-8 text-slate-400 font-mono">
+                No hay registros eliminados en la papelera.
               </div>
-              <button
-                type="button"
-                onClick={() => setShowTrashModal(false)}
-                className="p-1 rounded-md text-slate-400 hover:text-slate-600"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="p-5 overflow-y-auto space-y-3 flex-1 text-xs">
-              {trashItems.length === 0 ? (
-                <div className="text-center py-8 text-slate-400 font-mono">
-                  No hay registros eliminados en la papelera.
-                </div>
-              ) : (
-                trashItems.map((item) => (
-                  <div
-                    key={item.id}
-                    className="p-3 border border-slate-200 dark:border-slate-800 rounded-lg flex items-center justify-between bg-slate-50 dark:bg-slate-800/50"
-                  >
-                    <div>
-                      <div className="font-mono font-semibold text-slate-800 dark:text-white">
-                        {item.id}
-                      </div>
-                      <div className="text-[10px] text-slate-400 mt-0.5">
-                        Eliminado: {new Date(item.deletedAt).toLocaleString('es-CL')}
-                      </div>
+            ) : (
+              trashItems.map((item) => (
+                <div
+                  key={item.id}
+                  className="p-3 border border-slate-200 dark:border-slate-800 rounded-lg flex items-center justify-between bg-slate-50 dark:bg-slate-800/50"
+                >
+                  <div>
+                    <div className="font-mono font-semibold text-slate-800 dark:text-white">
+                      {item.id}
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => handleRestoreRow(item.id)}
-                      className="flex items-center gap-1.5 px-3 py-1 bg-blue-600 hover:bg-blue-700 text-white rounded-md text-xs font-semibold shadow-sm transition-colors"
-                    >
-                      <RotateCcw className="w-3 h-3" />
-                      <span>Restaurar</span>
-                    </button>
+                    <div className="text-[10px] text-slate-400 mt-0.5">
+                      Eliminado: {new Date(item.deletedAt).toLocaleString('es-CL')}
+                    </div>
                   </div>
-                ))
-              )}
-            </div>
+                  <button
+                    type="button"
+                    onClick={() => handleRestoreRow(item.id)}
+                    className="flex items-center gap-1.5 px-3 py-1 bg-blue-600 hover:bg-blue-700 text-white rounded-md text-xs font-semibold shadow-sm transition-colors"
+                  >
+                    <RotateCcw className="w-3 h-3" />
+                    <span>Restaurar</span>
+                  </button>
+                </div>
+              ))
+            )}
           </div>
-        </div>
-      )}
+      </Dialog>
       {/* Modal de Suscripción iCal */}
       {showIcalModal && (
         <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">

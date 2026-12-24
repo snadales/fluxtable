@@ -1,7 +1,8 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { X, Users, UserPlus, Shield, Trash2, Mail, CheckCircle2, AlertCircle, RefreshCw } from 'lucide-react';
+import { Dialog } from '@/components/ui/dialog';
+import { Users, UserPlus, Shield, Trash2, Mail, CheckCircle2, AlertCircle, RefreshCw } from 'lucide-react';
 
 interface Member {
   id: string;
@@ -117,27 +118,13 @@ export function WorkspaceMembersModal({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
-      <div className="bg-surface border border-line rounded-2xl shadow-2xl w-full max-w-lg overflow-hidden flex flex-col max-h-[85vh] animate-in fade-in zoom-in-95 duration-150">
-        {/* Header */}
-        <div className="px-5 py-4 border-b border-line flex items-center justify-between bg-surface-sunken/40">
-          <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-accent/10 text-accent flex items-center justify-center">
-              <Users className="w-5 h-5" />
-            </div>
-            <div>
-              <h2 className="text-sm font-bold text-ink">Gestión de Miembros</h2>
-              <p className="text-xs text-ink-3">Espacio: <span className="font-semibold text-ink-2">{workspaceName}</span></p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-1.5 rounded-lg text-ink-3 hover:text-ink hover:bg-surface-sunken transition-colors"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
+    <Dialog
+      onClose={onClose}
+      title="Gestión de Miembros"
+      description=<>Espacio: <span className="font-semibold">{workspaceName}</span></>
+      icon={<Users className="w-5 h-5 text-accent" />}
+      className="bg-surface text-ink border-line max-h-[85dvh]"
+    >
 
         {/* Feedback Alert */}
         {feedback && (
@@ -173,6 +160,7 @@ export function WorkspaceMembersModal({
               />
             </div>
             <select
+              aria-label="Rol del invitado"
               value={roleInput}
               onChange={(e) => setRoleInput(e.target.value)}
               className="px-3 py-2 text-xs bg-surface-sunken border border-line rounded-lg text-ink focus:outline-none focus:ring-2 focus:ring-accent/40"
@@ -281,7 +269,6 @@ export function WorkspaceMembersModal({
             Cerrar
           </button>
         </div>
-      </div>
-    </div>
+    </Dialog>
   );
 }

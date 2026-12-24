@@ -369,19 +369,19 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                       if (d.isCurrentMonth) onAddRecord?.(d.dateString);
                     }}
                     className={`bg-surface p-2 flex flex-col justify-between min-h-[90px] transition-colors relative group ${
-                      !d.isCurrentMonth ? 'bg-surface-sunken/40 text-ink-3 opacity-60' : 'text-ink'
+                      !d.isCurrentMonth ? 'bg-surface-sunken text-ink-3' : 'text-ink'
                     }`}
                   >
                     <div className="flex items-center justify-between">
                       <span
                         className={`text-xs font-mono font-semibold px-1.5 py-0.5 rounded-full ${
-                          d.isToday ? 'bg-accent text-white' : ''
+                          d.isToday ? 'bg-accent text-on-accent' : ''
                         }`}
                       >
                         {d.dayNumber}
                       </span>
                       {dayItems.length > 0 && (
-                        <span className="text-[9px] font-mono text-ink-3 font-bold">
+                        <span className="text-[11px] font-mono text-ink-3 font-bold">
                           {dayItems.length}
                         </span>
                       )}
@@ -396,13 +396,13 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                             e.stopPropagation();
                             onSelectRecord?.(r);
                           }}
-                          className="px-1.5 py-1 rounded bg-accent/10 border border-accent/20 text-accent font-semibold text-[10px] truncate hover:bg-accent/20 cursor-pointer"
+                          className="px-1.5 py-1 rounded bg-accent-tint border border-accent text-accent-strong font-semibold text-[11px] truncate hover:underline cursor-pointer"
                         >
                           {r.data[titleFieldId]}
                         </div>
                       ))}
                       {dayItems.length > 3 && (
-                        <div className="text-[9px] font-mono text-ink-3 italic">
+                        <div className="text-[11px] font-mono text-ink-3 italic">
                           +{dayItems.length - 3} más...
                         </div>
                       )}

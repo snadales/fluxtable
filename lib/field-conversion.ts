@@ -7,7 +7,7 @@ type Definition = Pick<Field, 'type' | 'options'>;
 export const convertibleTypes = ['text', 'number', 'currency', 'date', 'select', 'boolean', 'rating', 'progress'] as const;
 export const conversionInput = z.object({
   targetType: z.enum(convertibleTypes),
-  options: z.record(z.unknown()).default({}),
+  options: z.record(z.string(), z.unknown()).default({}),
   dryRun: z.boolean().default(false),
   revision: z.string().optional(),
 }).strict();
