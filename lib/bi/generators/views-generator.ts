@@ -2,6 +2,7 @@ import { db } from '@/db';
 import { tables, fields } from '@/db/schema';
 import { eq, isNull } from 'drizzle-orm';
 import { sql } from 'drizzle-orm';
+import { ROW_CREATED_AT, ROW_UPDATED_AT } from '../system-fields';
 
 export interface ViewGenerationResult {
   tableId: string;
@@ -46,8 +47,8 @@ export class BiViewsGenerator {
       `id AS row_id`,
       `"order" AS row_order`,
       `version AS row_version`,
-      `created_at AS row_created_at`,
-      `updated_at AS row_updated_at`,
+      `created_at AS ${ROW_CREATED_AT}`,
+      `updated_at AS ${ROW_UPDATED_AT}`,
     ];
 
     for (const f of tableFields) {

@@ -2,6 +2,15 @@
 
 ---
 
+## [2026-12-24] Las tarjetas de consulta vuelven a cargar (snadales/fluxtable#82)
+
+- El período inicial del dashboard es «Todo el historial» (nuevo valor `all`); antes era «Este año» sobre una columna inexistente y las tarjetas respondían 500.
+- Las configuraciones guardadas con `created_at`/`updated_at` se traducen a `row_created_at`/`row_updated_at` al consultar, sin reescribirlas. Las fuentes externas solo filtran por fecha si la tarjeta la declara.
+- Un campo inexistente responde 400 `UNKNOWN_FIELD`; otros fallos, 500 genérico con identificador de solicitud. La tarjeta con error muestra «No se pudo cargar» y «Reintentar».
+- `count` sobre `*` ya no falla.
+
+---
+
 ## [2026-12-22] Lectura de quién decidió un registro (snadales/LinkedIn#148)
 
 - **Intención:** Que un servicio con token compruebe que una aprobación es humana y vigente, sin acceso a la auditoría.
