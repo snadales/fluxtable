@@ -9,7 +9,7 @@ import { formatCurrency, formatDate, formatNumber } from '@/lib/formatters';
 import { 
   ChevronDown, ChevronRight, Plus, Hash, Type, DollarSign, Calendar, Star, 
   BarChart2, CheckSquare, Filter, ArrowUp, ArrowDown, EyeOff, Edit3, Copy, 
-  Trash2, Layers, Check, Calculator, MoreHorizontal
+  Trash2, Layers, Check, Calculator, MoreHorizontal, Maximize2
 } from 'lucide-react';
 
 export interface ColumnDef {
@@ -88,6 +88,9 @@ export const DataGrid: React.FC<DataGridProps> = ({
   const [editValue, setEditValue] = useState<any>('');
   const gridRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  // Táctil: el primer toque selecciona la celda y el segundo la edita.
+  const pointerType = useRef('');
+  const tappedCell = useRef('');
 
   // Menús interactivos
   const [activeHeaderColId, setActiveHeaderColId] = useState<string | null>(null);
@@ -213,6 +216,8 @@ export const DataGrid: React.FC<DataGridProps> = ({
   };
 
   const startEdit = (rowIdx: number, colIdx: number) => {
+    // Un doble clic dentro del editor no debe reponer el valor anterior.
+    if (editingCell?.rowIdx === rowIdx && editingCell.colIdx === colIdx) return;
     const col = columns[colIdx];
     if (!onCellChange || !col || col.type === 'formula') return;
     const row = rows[rowIdx];
@@ -228,6 +233,12 @@ export const DataGrid: React.FC<DataGridProps> = ({
     const row = rows[rowIdx];
     const col = columns[colIdx];
     if (!row || !col) return;
+
+    // Salir sin tocar el texto no es una edición (p. ej. número guardado como texto).
+    if (String(editValue ?? '') === String(row.data[col.id] ?? '')) {
+      setEditingCell(null);
+      return;
+    }
 
     let finalVal = editValue;
     if (col.type === 'number' || col.type === 'currency' || col.type === 'progress') {
@@ -463,11 +474,21 @@ export const DataGrid: React.FC<DataGridProps> = ({
     return (
       <tr
         key={row.id}
-        onDoubleClick={() => onRowSelect?.(row)}
         className={`hover:bg-accent/5 transition-colors ${rowTint} ${heightStyles.row}`}
       >
         <td className={`w-12 min-w-[48px] max-w-[48px] px-2 text-center text-ink-3 font-mono text-[11px] border-r border-line sticky left-0 z-10 bg-surface ${heightStyles.cell}`}>
-          {rowIdx + 1}
+          {onRowSelect ? (
+            <button
+              type="button"
+              aria-label={`Abrir registro ${rowIdx + 1}`}
+              title="Abrir registro"
+              onClick={() => onRowSelect(row)}
+              className="flex w-full items-center justify-center gap-0.5 rounded hover:text-accent"
+            >
+              <span>{rowIdx + 1}</span>
+              <Maximize2 className="w-3 h-3" aria-hidden="true" />
+            </button>
+          ) : rowIdx + 1}
         </td>
         {columns.map((col, colIdx) => {
           const isSelected = selectedCell?.rowIdx === rowIdx && selectedCell?.colIdx === colIdx;
@@ -482,7 +503,15 @@ export const DataGrid: React.FC<DataGridProps> = ({
               data-cell={`${rowIdx}:${colIdx}`}
               tabIndex={isSelected || (rowIdx === 0 && colIdx === 0 && (!selectedCell || selectedCell.rowIdx >= rows.length || selectedCell.colIdx >= columns.length)) ? 0 : -1}
               onFocus={() => setSelectedCell({ rowIdx, colIdx })}
-              onClick={() => setSelectedCell({ rowIdx, colIdx })}
+              onPointerDown={(e) => { pointerType.current = e.pointerType; }}
+              onClick={(e) => {
+                setSelectedCell({ rowIdx, colIdx });
+                const key = `${rowIdx}:${colIdx}`;
+                const touch = pointerType.current === 'touch';
+                const again = touch && tappedCell.current === key;
+                tappedCell.current = touch ? key : '';
+                if (again && !(e.target as HTMLElement).closest('a, button, input, select')) startEdit(rowIdx, colIdx);
+              }}
               onDoubleClick={() => startEdit(rowIdx, colIdx)}
               style={{ width: `${col.width}px`, minWidth: `${col.width}px` }}
               className={`border-r border-line transition-all ${heightStyles.cell} ${

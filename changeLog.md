@@ -2,6 +2,14 @@
 
 ---
 
+## [2026-12-24] La grilla se edita con doble clic (snadales/fluxtable#85)
+
+- El doble clic edita la celda y ya no abre el panel del registro. El panel se abre con el botón «Abrir registro» de cada fila o con Espacio sobre la celda.
+- En pantallas táctiles, un toque selecciona la celda y el segundo la edita.
+- Entrar y salir de una celda sin cambiarla no guarda nada.
+
+---
+
 ## [2026-12-24] Las tarjetas de consulta vuelven a cargar (snadales/fluxtable#82)
 
 - El período inicial del dashboard es «Todo el historial» (nuevo valor `all`); antes era «Este año» sobre una columna inexistente y las tarjetas respondían 500.
