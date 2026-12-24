@@ -130,7 +130,7 @@ export async function changeView(req: NextRequest, table: string, id: string) {
 
 export async function reorderViews(req: NextRequest) {
   const input = z.object({
-    tableId: z.string().min(1), scope: viewScope.default('shared'), ids: z.array(z.string().uuid()).min(1).max(1000),
+    tableId: z.string().min(1), scope: viewScope.default('shared'), ids: z.array(z.guid()).min(1).max(1000),
   }).strict().safeParse(await req.json().catch(() => null));
   if (!input.success) return error('Orden inválido.');
   const { tableId, scope, ids } = input.data;

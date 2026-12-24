@@ -8,7 +8,7 @@ import { cardData, dashboardCards } from './dashboard-cards';
 
 const { biDashboards, publicLinks: links, workspaces } = schema;
 export const selectedCards = z.array(z.object({
-  id: z.string().uuid(), revision: z.string().regex(/^[a-f0-9]{64}$/),
+  id: z.guid(), revision: z.string().regex(/^[a-f0-9]{64}$/),
 }).strict()).min(1).max(100);
 const settings = z.object({ name: z.string(), cards: selectedCards }).strict();
 const missing = { status: 404 } as const;

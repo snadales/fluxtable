@@ -48,14 +48,17 @@ export function normalizeConfig(config: z.infer<typeof gridViewConfig>): GridVie
 
 export const viewName = z.string().trim().min(1).max(100);
 export const viewScope = z.enum(['shared', 'personal']);
+const viewType = z.enum(['grid', 'calendar', 'kanban', 'form']);
 export const gridViewInput = z.object({
   name: viewName,
   config: gridViewConfig,
   scope: viewScope.default('shared'),
-  type: z.enum(['grid', 'calendar', 'kanban', 'form']).default('grid'),
+  type: viewType.default('grid'),
 }).strict();
 
 export const viewPatch = gridViewInput.omit({ scope: true }).partial().extend({
+  // Zod 4 aplica los valores por omisión también en parciales: un PATCH sin tipo no debe cambiarlo.
+  type: viewType.optional(),
   isDefault: z.literal(true).optional(),
   isLocked: z.boolean().optional(),
   updatedAt: z.string().datetime().optional(),
