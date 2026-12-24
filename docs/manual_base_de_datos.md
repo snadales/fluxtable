@@ -208,6 +208,13 @@ En `docker-compose.yml`, el motor está configurado con:
 
 ---
 
+## Migraciones y deriva del esquema (#83)
+
+- El esquema lo crea únicamente `scripts/migrate.cjs` al arrancar la aplicación; PostgreSQL ya no monta la migración 0000 como script de inicio.
+- La migración `0009_esquema_completo` está escrita a mano y es repetible: crea lo que las anteriores omitían (`comments`, `bi_dashboard_cards`, columnas, claves foráneas, índices y la unicidad de miembros) y deja `bi_cards.dashboard_id` sin `NOT NULL`. No borra ni transforma datos.
+- Si existieran miembros duplicados por espacio de trabajo, la migración falla completa y no elimina filas; hay que resolverlos antes.
+- `lib/__tests__/schema-drift.integration.test.ts` falla si `db/schema.ts` cambia sin migración.
+
 ## 5. Estrategia de Respaldo y Restauración
 
 ### 5.1. Respaldo Automático (`scripts/backup.sh`)

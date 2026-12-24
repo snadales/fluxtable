@@ -41,7 +41,7 @@ export async function POST(req: NextRequest, context: RouteContext) {
         .where(and(eq(schema.fields.tableId, access.tableId), isNull(schema.fields.deletedAt)));
       const rows = Array.isArray(savedRecords) ? savedRecords : [];
       if (rows.length) await tx.insert(schema.records).values(rows.map((row: any) => ({
-        tableId: access.tableId, order: row.order || 1, version: (row.version || 1) + 1, data: restoredRecordData(fields, row.data || {}),
+        tableId: access.tableId, order: row.order || 1, version: (row.version || 1) + 1, data: restoredRecordData(fields, row.data || {}), content: row.content ?? null,
       })));
       return rows.length;
     });
