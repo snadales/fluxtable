@@ -28,6 +28,9 @@ conteos() {
 huella() {
   sql -c "SELECT md5(coalesce((SELECT string_agg(id::text || data::text || version::text, '' ORDER BY id) FROM records), '') || coalesce((SELECT string_agg(id::text || name || type, '' ORDER BY id) FROM fields), ''))"
 }
+migraciones() { sql -c "SELECT count(*) FROM drizzle.__drizzle_migrations"; }
+# Todas las vistas de los dashboards deben seguir abriendo.
+vistas() { sql -c "SELECT format('SELECT count(*) FROM bi_views.%I', viewname) FROM pg_views WHERE schemaname='bi_views'" | while read -r q; do sql -c "$q" </dev/null >/dev/null; echo .; done | wc -l | tr -d ' '; }
 esquema() { sql -c "SELECT count(*) || ' columnas' FROM information_schema.columns WHERE table_schema='public'"; }
 
 app() {
@@ -61,12 +64,12 @@ DO $$ BEGIN
 END $$;
 SQL
 antes="$(conteos)"; h_antes="$(huella)"; e_antes="$(esquema)"
-echo "antes de migrar: $e_antes; huella $h_antes"
+echo "antes de migrar: $e_antes; $(migraciones) migraciones; $(vistas) vistas BI; huella $h_antes"
 echo "$antes"
 
 t0="$(ahora)"; app "$NUEVA"; t1="$(ahora)"
 despues="$(conteos)"; h_despues="$(huella)"
-echo "versión nueva ($NUEVA) arriba con migraciones: $(segundos "$t0" "$t1") s; $(esquema); huella $h_despues"
+echo "versión nueva ($NUEVA) arriba con migraciones: $(segundos "$t0" "$t1") s; $(esquema); $(migraciones) migraciones; $(vistas) vistas BI; huella $h_despues"
 echo "diferencias de conteos (antes < > después):"
 diff <(echo "$antes") <(echo "$despues") || true
 docker logs "$P-app" 2>&1 | grep -iE "migra|error" | head -20 || true
