@@ -2,6 +2,7 @@
 
 import React from 'react';
 import { ColumnDef } from './data-grid';
+import { SheetApply } from './sheet-apply';
 import { Plus, Trash2, X, ArrowDownAZ, ArrowUpZA } from 'lucide-react';
 
 export interface SortCondition {
@@ -45,7 +46,7 @@ export const SortPopover: React.FC<SortPopoverProps> = ({
   };
 
   return (
-    <div data-toolbar-popover role="dialog" aria-label="Ordenar registros" className="absolute top-full left-0 max-w-[90vw] overflow-auto max-h-[55vh] z-40 w-80 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-xl p-4 text-xs space-y-3">
+    <div data-toolbar-popover role="dialog" aria-label="Ordenar registros" className="toolbar-sheet absolute top-full left-0 max-w-[90vw] overflow-auto max-h-[55vh] z-40 w-80 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-xl p-4 text-xs space-y-3">
       <div className="flex items-center justify-between pb-2 border-b border-slate-100 dark:border-slate-800">
         <span className="font-semibold text-slate-800 dark:text-white">
           Orden de Filas ({sorts.length})
@@ -143,6 +144,7 @@ export const SortPopover: React.FC<SortPopoverProps> = ({
           </button>
         )}
       </div>
+      <SheetApply onClose={onClose} />
     </div>
   );
 };

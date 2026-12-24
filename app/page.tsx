@@ -3,6 +3,7 @@
 import { dashboardPath, dashboardTab, navigate } from '@/lib/navigation';
 import { gridPath, readFilters, fitsLink } from '@/lib/grid-navigation';
 import { mobileGesture } from '@/lib/mobile-gestures';
+import { SheetApply } from '@/components/grid/sheet-apply';
 import { MobileRecords } from '@/components/grid/mobile-records';
 import { FieldEditor } from '@/components/fields/field-editor';
 import { FieldValue, fieldText } from '@/components/fields/field-value';
@@ -1919,7 +1920,7 @@ export default function HomePage() {
             </button>
             {panel === 'Group' && (
               <div
-                data-toolbar-popover role="dialog" aria-label="Agrupar registros" className="absolute left-0 top-full mt-1.5 w-56 bg-surface border border-line rounded-xl shadow-xl py-1.5 z-50 text-xs font-medium text-ink"
+                data-toolbar-popover role="dialog" aria-label="Agrupar registros" className="toolbar-sheet absolute left-0 top-full mt-1.5 w-56 bg-surface border border-line rounded-xl shadow-xl py-1.5 z-50 text-xs font-medium text-ink"
                 onClick={(e) => e.stopPropagation()}
               >
                 <div className="px-3 py-1 text-[10px] font-bold text-ink-3 border-b border-line uppercase tracking-wider">
@@ -1955,6 +1956,7 @@ export default function HomePage() {
                     {groupByColumnId === col.id && <Check className="w-3.5 h-3.5" />}
                   </button>
                 ))}
+                <SheetApply onClose={() => setPanel(null)} />
               </div>
             )}
           </div>
