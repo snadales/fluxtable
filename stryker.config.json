@@ -1,11 +1,21 @@
 {
   "testRunner": "vitest",
-  "plugins": ["@stryker-mutator/vitest-runner"],
+  "plugins": [
+    "@stryker-mutator/vitest-runner"
+  ],
   "mutate": [
     "lib/auth/dashboard-permissions.ts",
     "lib/record-policy.ts"
   ],
-  "reporters": ["clear-text", "html"],
+  "reporters": [
+    "clear-text",
+    "html"
+  ],
   "coverageAnalysis": "perTest",
-  "thresholds": { "break": null }
+  "thresholds": {
+    "break": null
+  },
+  "vitest": {
+    "configFile": "vitest.mutacion.config.ts"
+  }
 }
