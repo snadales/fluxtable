@@ -1,7 +1,8 @@
 'use client';
 
-import React, { useState } from 'react';
-import { X, BarChart3, Plus, Sparkles } from 'lucide-react';
+import React, { useRef, useState } from 'react';
+import { BarChart3 } from 'lucide-react';
+import { Dialog } from '@/components/ui/dialog';
 import { useDashboardStore } from '@/lib/bi/state/dashboard-store';
 
 interface NewBiCardModalProps {
@@ -12,6 +13,7 @@ interface NewBiCardModalProps {
 export function NewBiCardModal({ isOpen, onClose }: NewBiCardModalProps) {
   const { activeDashboard, activeTabId, refreshActiveDashboard } = useDashboardStore();
 
+  const titleRef = useRef<HTMLInputElement>(null);
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [chartType, setChartType] = useState<'kpi' | 'line' | 'bar' | 'horizontal_bar' | 'table' | 'markdown'>('bar');
@@ -88,22 +90,13 @@ export function NewBiCardModal({ isOpen, onClose }: NewBiCardModalProps) {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs p-4 animate-in fade-in duration-100">
-      <div className="bg-white rounded-2xl shadow-2xl border border-slate-100 w-full max-w-lg overflow-hidden animate-in zoom-in-95 duration-150 max-h-[90vh] flex flex-col">
-        <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/50 shrink-0">
-          <div className="flex items-center gap-2">
-            <BarChart3 className="w-4 h-4 text-blue-600" />
-            <h2 className="text-sm font-bold text-slate-900">Nueva Tarjeta / Reporte</h2>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="text-slate-400 hover:text-slate-600 p-1 rounded-md"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-
+    <Dialog
+      onClose={onClose}
+      title="Nueva Tarjeta / Reporte"
+      icon={<BarChart3 className="w-4 h-4 text-blue-600" />}
+      dirty={Boolean(name.trim() || description.trim())}
+      initialFocusRef={titleRef}
+    >
         <form onSubmit={handleSubmit} className="p-5 space-y-4 overflow-y-auto flex-1">
           {error && (
             <div className="p-3 text-xs bg-red-50 text-red-700 rounded-lg border border-red-200">
@@ -112,10 +105,12 @@ export function NewBiCardModal({ isOpen, onClose }: NewBiCardModalProps) {
           )}
 
           <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">
+            <label htmlFor="tarjeta-title" className="block text-xs font-semibold text-slate-700 mb-1">
               Título de la Tarjeta *
             </label>
             <input
+              id="tarjeta-title"
+              ref={titleRef}
               type="text"
               required
               placeholder="ej. Inversión FOB por Estado de Embarque"
@@ -127,10 +122,11 @@ export function NewBiCardModal({ isOpen, onClose }: NewBiCardModalProps) {
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
+              <label htmlFor="tarjeta-type" className="block text-xs font-semibold text-slate-700 mb-1">
                 Tipo de Visualización
               </label>
               <select
+              id="tarjeta-type"
                 value={chartType}
                 onChange={(e: any) => setChartType(e.target.value)}
                 className="w-full text-xs px-3 py-2 border border-slate-200 rounded-lg focus:outline-none focus:border-blue-500 bg-white"
@@ -145,10 +141,11 @@ export function NewBiCardModal({ isOpen, onClose }: NewBiCardModalProps) {
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
+              <label htmlFor="tarjeta-width" className="block text-xs font-semibold text-slate-700 mb-1">
                 Ancho en Grilla
               </label>
               <select
+              id="tarjeta-width"
                 value={gridWidth}
                 onChange={(e) => setGridWidth(Number(e.target.value))}
                 className="w-full text-xs px-3 py-2 border border-slate-200 rounded-lg focus:outline-none focus:border-blue-500 bg-white"
@@ -163,10 +160,11 @@ export function NewBiCardModal({ isOpen, onClose }: NewBiCardModalProps) {
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
+              <label htmlFor="tarjeta-source" className="block text-xs font-semibold text-slate-700 mb-1">
                 Fuente de Datos
               </label>
               <select
+              id="tarjeta-source"
                 value={sourceType}
                 onChange={(e) => setSourceType(e.target.value)}
                 className="w-full text-xs px-3 py-2 border border-slate-200 rounded-lg focus:outline-none focus:border-blue-500 bg-white"
@@ -179,10 +177,11 @@ export function NewBiCardModal({ isOpen, onClose }: NewBiCardModalProps) {
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
+              <label htmlFor="tarjeta-view" className="block text-xs font-semibold text-slate-700 mb-1">
                 Tabla o Vista SQL
               </label>
               <input
+              id="tarjeta-view"
                 type="text"
                 value={tableOrView}
                 onChange={(e) => setTableOrView(e.target.value)}
@@ -194,10 +193,11 @@ export function NewBiCardModal({ isOpen, onClose }: NewBiCardModalProps) {
 
           {chartType !== 'kpi' && chartType !== 'markdown' && (
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
+              <label htmlFor="tarjeta-dimension" className="block text-xs font-semibold text-slate-700 mb-1">
                 Campo Dimensión (Eje X / Agrupación)
               </label>
               <input
+              id="tarjeta-dimension"
                 type="text"
                 placeholder="ej. estado_embarque o fecha_estimada_arribo"
                 value={dimensionField}
@@ -210,10 +210,11 @@ export function NewBiCardModal({ isOpen, onClose }: NewBiCardModalProps) {
           {chartType !== 'markdown' && (
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                <label htmlFor="tarjeta-metric" className="block text-xs font-semibold text-slate-700 mb-1">
                   Campo Métrica (Valor)
                 </label>
                 <input
+              id="tarjeta-metric"
                   type="text"
                   placeholder="ej. inversion_fob"
                   value={metricField}
@@ -223,10 +224,11 @@ export function NewBiCardModal({ isOpen, onClose }: NewBiCardModalProps) {
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                <label htmlFor="tarjeta-aggregation" className="block text-xs font-semibold text-slate-700 mb-1">
                   Función de Agregación
                 </label>
                 <select
+              id="tarjeta-aggregation"
                   value={aggregation}
                   onChange={(e) => setAggregation(e.target.value)}
                   className="w-full text-xs px-3 py-2 border border-slate-200 rounded-lg focus:outline-none focus:border-blue-500 bg-white"
@@ -244,10 +246,11 @@ export function NewBiCardModal({ isOpen, onClose }: NewBiCardModalProps) {
           )}
 
           <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">
+            <label htmlFor="tarjeta-time" className="block text-xs font-semibold text-slate-700 mb-1">
               Time Intelligence (Power BI Style)
             </label>
             <select
+              id="tarjeta-time"
               value={timeIntelligence}
               onChange={(e) => setTimeIntelligence(e.target.value)}
               className="w-full text-xs px-3 py-2 border border-slate-200 rounded-lg focus:outline-none focus:border-blue-500 bg-white"
@@ -278,7 +281,6 @@ export function NewBiCardModal({ isOpen, onClose }: NewBiCardModalProps) {
             </button>
           </div>
         </form>
-      </div>
-    </div>
+    </Dialog>
   );
 }
