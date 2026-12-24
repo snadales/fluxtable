@@ -139,3 +139,16 @@ DELETE /api/v1/workspaces/{workspaceId}/tables/{tableId}/records/{recordId}
 - [Enlaces públicos](enlaces_publicos.md) documenta la gestión autenticada y las APIs de lectura anónima mediante token de publicación para tablas y dashboards. Las operaciones de publicación requieren sesión humana y permisos específicos.
 
 La autorización de recursos se rige por el [modelo de amenazas](modelo_amenazas_ux.md).
+
+## Notas y versión de un registro
+
+Las respuestas de filas (listado, detalle, alta, edición y lote) incluyen `_version` (entero) y
+`_content` (texto de las notas o `null`). Los webhooks no incluyen `_content`.
+
+`POST` y `PATCH` de fila aceptan `_content` (texto o `null`, máximo 100.000 caracteres). También
+aceptan `content`, salvo que con `user_field_names=true` la tabla tenga un campo llamado «content»:
+en ese caso el campo tiene prioridad. Las notas nunca se guardan entre los datos de la fila.
+`_content` y `_version` son nombres reservados.
+
+Errores: `400 CONTENT_TOO_LONG`, `400 INVALID_CONTENT`. El cambio queda en la auditoría como
+`content`, con el valor anterior y el nuevo.
