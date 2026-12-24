@@ -43,7 +43,7 @@ const query = z.object({
 }).strict();
 
 const staticData = z.object({
-  columns: z.array(column).min(1).max(40), data: z.array(z.record(z.unknown())),
+  columns: z.array(column).min(1).max(40), data: z.array(z.record(z.string(), z.unknown())),
 });
 type Card = typeof biCards.$inferSelect;
 

@@ -8,6 +8,7 @@ import { drizzle } from 'drizzle-orm/pglite';
 import { readMigrationFiles } from 'drizzle-orm/migrator';
 import { fileURLToPath } from 'node:url';
 import * as schema from '@/db/schema';
+import '@/db/query-errors'; // mismos errores que la aplicación
 
 export async function createTestDb({ migrations = false, beforeMigration }: {
   migrations?: boolean;

@@ -10,7 +10,7 @@ export const switches = z.object({
   allowExport: z.boolean(), allowAttachments: z.boolean(), showSearch: z.boolean(),
 });
 export const linkSettings = switches.extend({
-  fieldIds: z.array(z.string().uuid()).min(1).max(1000),
+  fieldIds: z.array(z.guid()).min(1).max(1000),
 }).strict();
 
 export const activeViewLink = () => activeLink('view');
