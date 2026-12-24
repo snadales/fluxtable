@@ -1148,8 +1148,12 @@ export default function HomePage() {
   };
 
   // Fila en blanco desde la grilla o el calendario: en teléfono se abre; en escritorio recibe el foco.
+  // Un doble clic o doble toque sobre «Nueva fila» es una sola intención (snadales/fluxtable#102).
+  const blankRow = useRef({ busy: false, at: 0 });
   const addBlankRow = async (values: Record<string, unknown> = {}, open = false) => {
-    const result = await handleAddRow(values, open);
+    if (blankRow.current.busy || Date.now() - blankRow.current.at < 500) return;
+    blankRow.current = { busy: true, at: Date.now() };
+    const result = await handleAddRow(values, open).finally(() => { blankRow.current.busy = false; });
     if ('error' in result) setNotice(result.error);
     else if (!open) setFocusRowId(result.row.id);
   };
