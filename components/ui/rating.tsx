@@ -1,5 +1,6 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Star } from 'lucide-react';
+import { Dialog } from './dialog';
 
 interface RatingProps {
   /** Qué se califica; el valor se anuncia aparte. */
@@ -20,6 +21,8 @@ export const Rating: React.FC<RatingProps> = ({
   const editable = !readOnly && !!onChange;
   const current = Math.min(max, Math.max(0, Number(value) || 0));
   const text = `${current} de ${max}`;
+  // Con puntero táctil, tocar abre un control grande: 14 px por estrella no se pueden apuntar (#101).
+  const [picking, setPicking] = useState(false);
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
     const next = {
@@ -38,6 +41,7 @@ export const Rating: React.FC<RatingProps> = ({
   };
 
   return (
+    <>
     <div
       {...(editable
         ? {
@@ -61,6 +65,7 @@ export const Rating: React.FC<RatingProps> = ({
             editable
               ? (e) => {
                   e.stopPropagation();
+                  if (window.matchMedia('(pointer: coarse)').matches) return setPicking(true);
                   onChange?.(starIndex === current ? 0 : starIndex);
                 }
               : undefined
@@ -75,5 +80,32 @@ export const Rating: React.FC<RatingProps> = ({
         </span>
       ))}
     </div>
+    {picking && (
+      <span onClick={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
+        <Dialog title={label} onClose={() => setPicking(false)} className="whitespace-normal">
+          <div className="flex flex-wrap justify-center gap-2 p-4">
+            {Array.from({ length: max + 1 }, (_, n) => (
+              <button
+                key={n}
+                type="button"
+                aria-label={`${n} de ${max}`}
+                aria-pressed={n === current}
+                onClick={() => {
+                  setPicking(false);
+                  if (n !== current) onChange?.(n);
+                }}
+                className={`flex h-12 min-w-12 items-center justify-center gap-1 rounded-lg border px-3 text-sm font-semibold ${
+                  n === current ? 'border-accent bg-accent-tint text-ink' : 'border-line text-ink-2'
+                }`}
+              >
+                {n}
+                <Star className="h-4 w-4 fill-amber-400 text-amber-500" aria-hidden="true" />
+              </button>
+            ))}
+          </div>
+        </Dialog>
+      </span>
+    )}
+    </>
   );
 };

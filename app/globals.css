@@ -140,3 +140,10 @@ body {
   .grid-scroll thead th.sticky { z-index: 30; }
   .grid-scroll tbody td { scroll-margin-top: 2.5rem; }
 }
+
+/* Áreas sensibles (#101, WCAG 2.5.8): 24 px como mínimo y 44 px en las acciones principales con puntero táctil. */
+:where(button, [role='slider'], select) { min-height: 24px; }
+:where(button, [role='slider']) { min-width: 24px; }
+@media (pointer: coarse) {
+  .table-toolbar button, .table-toolbar select, .icon-button { min-width: 44px; min-height: 44px; }
+}
