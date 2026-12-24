@@ -88,7 +88,9 @@ services:
     deploy:
       resources:
         limits:
+          cpus: "2.0"
           memory: 1024M
+          pids: 256
         reservations:
           memory: 256M
     networks:
