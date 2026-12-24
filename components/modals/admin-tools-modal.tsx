@@ -1,9 +1,8 @@
 'use client';
 
-import React, { useState } from 'react';
-import { 
-  X, LayoutDashboard, Key, ShieldCheck, Activity, Users, 
-  Briefcase, Award, CheckCircle2, Search, ExternalLink, MoreHorizontal
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  X, LayoutDashboard, Key, ShieldCheck, Users, Briefcase, Award, Search, RefreshCw,
 } from 'lucide-react';
 
 interface AdminToolsModalProps {
@@ -11,519 +10,338 @@ interface AdminToolsModalProps {
   onClose: () => void;
 }
 
-export const AdminToolsModal: React.FC<AdminToolsModalProps> = ({
-  isOpen,
-  onClose,
-}) => {
-  const [activeTab, setActiveTab] = useState<'dashboard' | 'users' | 'workspaces' | 'auth' | 'licenses'>('dashboard');
+interface Metrics {
+  generatedAt: string;
+  totals: { users: number; workspaces: number; modules: number; tables: number; records: number };
+  newUsers: { last24h: number; last7d: number; last30d: number };
+  activity: { date: string; edits: number }[];
+  workspaces: {
+    id: string; name: string; members: string[]; modules: number; records: number;
+    storageBytes: number; createdAt: string;
+  }[];
+}
+
+interface AdminUser {
+  id: string; email: string; name: string; role: string; workspaces: string[];
+  signedUp: string; isActive: boolean;
+}
+
+const ZONE = 'America/Santiago';
+const number = new Intl.NumberFormat('es-CL');
+const dateTime = new Intl.DateTimeFormat('es-CL', { timeZone: ZONE, dateStyle: 'short', timeStyle: 'short' });
+// `date` ya viene como día de Chile: se formatea en UTC para que no retroceda un día.
+const shortDay = new Intl.DateTimeFormat('es-CL', { timeZone: 'UTC', day: 'numeric', month: 'short' });
+const formatDay = (date: string) => shortDay.format(new Date(`${date}T12:00:00Z`));
+
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${number.format(bytes)} B`;
+  const units = ['KB', 'MB', 'GB'];
+  let value = bytes / 1024;
+  let unit = 0;
+  while (value >= 1024 && unit < units.length - 1) { value /= 1024; unit += 1; }
+  return `${value.toLocaleString('es-CL', { maximumFractionDigits: 1 })} ${units[unit]}`;
+}
+
+const ROLES: Record<string, string> = {
+  superadmin: 'Administrador', member: 'Miembro', pending: 'Pendiente', shared: 'Lector de compartidos',
+};
+
+const TABS = [
+  { id: 'dashboard', label: 'Resumen', Icon: LayoutDashboard },
+  { id: 'users', label: 'Usuarios', Icon: Users },
+  { id: 'workspaces', label: 'Espacios de trabajo', Icon: Briefcase },
+  { id: 'auth', label: 'Autenticación', Icon: Key },
+  { id: 'licenses', label: 'Licencias', Icon: Award },
+] as const;
+
+type Tab = (typeof TABS)[number]['id'];
+
+async function getJson<T>(url: string): Promise<T> {
+  const response = await fetch(url, { cache: 'no-store' });
+  if (!response.ok) {
+    throw new Error(response.status === 403
+      ? 'Se requiere rol de administrador.'
+      : 'No se pudieron cargar los datos.');
+  }
+  return response.json();
+}
+
+const card = 'p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-2xs';
+
+const Figures = ({ title, rows }: { title: string; rows: [string, number][] }) => (
+  <section className={`${card} space-y-2`} aria-label={title}>
+    <div className="font-bold text-xs text-slate-900 dark:text-white">{title}</div>
+    <dl className="space-y-1.5 text-xs">
+      {rows.map(([label, value]) => (
+        <div key={label} className="flex items-center justify-between gap-3">
+          <dt className="text-slate-600 dark:text-slate-400">{label}</dt>
+          <dd className="font-bold text-sm text-slate-900 dark:text-white">{number.format(value)}</dd>
+        </div>
+      ))}
+    </dl>
+  </section>
+);
+
+function ActivityChart({ activity }: { activity: Metrics['activity'] }) {
+  if (activity.length === 0) {
+    return <p className="py-8 text-center text-xs text-slate-600 dark:text-slate-400">Sin actividad en el período</p>;
+  }
+  const max = Math.max(...activity.map((a) => a.edits));
+  const total = activity.reduce((acc, a) => acc + a.edits, 0);
+  return (
+    <>
+      <p className="text-xs text-slate-600 dark:text-slate-400 mb-2">
+        {number.format(total)} en total · máximo diario {number.format(max)}
+      </p>
+      <div className="h-32 flex items-end gap-0.5" role="img" aria-label={`Ediciones por día: ${number.format(total)} en 30 días`}>
+        {activity.map((a) => (
+          <div
+            key={a.date}
+            title={`${formatDay(a.date)}: ${number.format(a.edits)}`}
+            className="flex-1 bg-blue-600 rounded-t"
+            style={{ height: `${a.edits ? Math.max(4, (a.edits / max) * 100) : 0}%` }}
+          />
+        ))}
+      </div>
+      <div className="flex justify-between text-[10px] font-mono text-slate-600 dark:text-slate-400 mt-2">
+        <span>{formatDay(activity[0].date)}</span>
+        <span>{formatDay(activity[activity.length - 1].date)}</span>
+      </div>
+    </>
+  );
+}
+
+const SearchBox = ({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) => (
+  <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-xs w-full sm:w-64">
+    <Search className="w-3.5 h-3.5 text-slate-400" aria-hidden />
+    <input
+      type="search"
+      aria-label={label}
+      placeholder="Buscar"
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      className="bg-transparent outline-none w-full"
+    />
+  </div>
+);
+
+const DataTable = ({ label, headers, children }: { label: string; headers: string[]; children: React.ReactNode }) => (
+  <div tabIndex={0} role="region" aria-label={label} className="border border-slate-200 dark:border-slate-800 rounded-xl overflow-x-auto shadow-2xs">
+    <table className="w-full text-left text-xs whitespace-nowrap">
+      <thead className="bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800 text-[11px] font-semibold text-slate-600 dark:text-slate-400">
+        <tr>{headers.map((h) => <th key={h} scope="col" className="py-2.5 px-3">{h}</th>)}</tr>
+      </thead>
+      <tbody className="divide-y divide-slate-100 dark:divide-slate-800">{children}</tbody>
+    </table>
+  </div>
+);
+
+const Chips = ({ values }: { values: string[] }) => (
+  <div className="flex flex-wrap gap-1 max-w-xs">
+    {values.length === 0 ? <span className="text-slate-600 dark:text-slate-400">Ninguno</span> : values.map((v) => (
+      <span key={v} className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
+        {v}
+      </span>
+    ))}
+  </div>
+);
+
+export const AdminToolsModal: React.FC<AdminToolsModalProps> = ({ isOpen, onClose }) => {
+  const [activeTab, setActiveTab] = useState<Tab>('dashboard');
   const [searchUser, setSearchUser] = useState('');
   const [searchWorkspace, setSearchWorkspace] = useState('');
+  const [data, setData] = useState<{ metrics: Metrics; users: AdminUser[] } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const [metrics, users] = await Promise.all([
+        getJson<Metrics>('/api/admin/metrics'),
+        getJson<AdminUser[]>('/api/admin/users'),
+      ]);
+      setData({ metrics, users });
+    } catch (e) {
+      // Sin datos antiguos a la vista: una cifra vieja no debe pasar por actual.
+      setData(null);
+      setError(e instanceof Error ? e.message : 'No se pudieron cargar los datos.');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => { if (isOpen) void load(); }, [isOpen, load]);
 
   if (!isOpen) return null;
 
-  // Datos empíricos tomados de las capturas del usuario (Prints 2, 4, 5)
-  const usersList = [
-    {
-      id: '1',
-      username: 'admin@fluxtable.local',
-      name: 'Administrador',
-      workspaces: ['Principal', 'Finanzas', 'Operaciones'],
-      lastLogin: '11/17/2026 8:06 AM',
-      signedUp: '10/09/2026 4:55 PM',
-      active: true,
-      tfa: false,
-      initials: 'AD',
-    },
-    {
-      id: '2',
-      username: 'analista@fluxtable.local',
-      name: 'Analista de Datos',
-      workspaces: ['Principal'],
-      lastLogin: '11/13/2026 3:01 PM',
-      signedUp: '10/27/2026 8:39 AM',
-      active: true,
-      tfa: false,
-      initials: 'AN',
-    },
-  ];
-
-  const workspacesList = [
-    {
-      id: 'ws_principal',
-      name: 'Principal',
-      members: ['admin@fluxtable.local', 'analista@fluxtable.local'],
-      applications: 19,
-      rowCount: '22,852',
-      storageUsed: '14.2 MB',
-      created: '10/09/2026 4:56 PM',
-    },
-    {
-      id: 'ws_operaciones',
-      name: 'Operaciones',
-      members: ['admin@fluxtable.local'],
-      applications: 2,
-      rowCount: '290,193',
-      storageUsed: '48.6 MB',
-      created: '10/12/2026 5:05 PM',
-    },
-    {
-      id: 'ws_general',
-      name: 'General',
-      members: ['admin@fluxtable.local'],
-      applications: 2,
-      rowCount: '420',
-      storageUsed: '1.8 MB',
-      created: '10/19/2026 4:21 PM',
-    },
-    {
-      id: 'ws_salud_priv',
-      name: 'Salud (privado)',
-      members: ['snadales@gmail.com'],
-      applications: 1,
-      rowCount: '93',
-      storageUsed: '0.4 MB',
-      created: '11/08/2026 11:20 AM',
-    },
-    {
-      id: 'ws_salud_roshi',
-      name: 'Salud-Roshi',
-      members: ['snadales@gmail.com'],
-      applications: 2,
-      rowCount: '90',
-      storageUsed: '0.3 MB',
-      created: '11/08/2026 12:03 PM',
-    },
-  ];
-
-  const filteredUsers = usersList.filter(
-    (u) =>
-      u.name.toLowerCase().includes(searchUser.toLowerCase()) ||
-      u.username.toLowerCase().includes(searchUser.toLowerCase())
-  );
-
-  const filteredWorkspaces = workspacesList.filter((w) =>
-    w.name.toLowerCase().includes(searchWorkspace.toLowerCase())
-  );
+  const metrics = data?.metrics;
+  const users = (data?.users ?? []).filter((u) =>
+    `${u.name} ${u.email}`.toLowerCase().includes(searchUser.toLowerCase()));
+  const workspaces = (metrics?.workspaces ?? []).filter((w) =>
+    w.name.toLowerCase().includes(searchWorkspace.toLowerCase()));
+  const needsData = activeTab === 'dashboard' || activeTab === 'users' || activeTab === 'workspaces';
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-      <div 
+    <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4">
+      <div
         role="dialog"
         aria-modal="true"
         aria-labelledby="admin-settings-title"
-        className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl max-w-5xl w-full overflow-hidden flex flex-col h-[640px]"
+        className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl max-w-5xl w-full overflow-hidden flex flex-col h-[640px] max-h-full"
       >
-        {/* Header (Print 2) */}
-        <div className="px-6 py-3.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between bg-slate-50/50 dark:bg-slate-950/40 shrink-0">
-          <div className="flex items-center gap-2">
-            <span className="text-xs text-slate-400 font-medium">‹</span>
-            <h2 id="admin-settings-title" className="font-bold text-sm text-slate-900 dark:text-white">
-              Admin settings
-            </h2>
-          </div>
+        <div className="px-4 sm:px-6 py-3.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-3 bg-slate-50/50 dark:bg-slate-950/40 shrink-0">
+          <h2 id="admin-settings-title" className="font-bold text-sm text-slate-900 dark:text-white">
+            Ajustes de administración
+          </h2>
           <button
             type="button"
+            aria-label="Cerrar"
             onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800"
+            className="p-1.5 min-w-11 min-h-11 flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800"
           >
-            <X className="w-4 h-4" />
+            <X className="w-4 h-4" aria-hidden />
           </button>
         </div>
 
-        {/* Content with Left Nav (Prints 2, 4, 5) */}
-        <div className="flex flex-1 overflow-hidden">
-          {/* Admin Sidebar */}
-          <div className="w-52 border-r border-slate-100 dark:border-slate-800 p-3 space-y-4 text-xs bg-slate-50/40 dark:bg-slate-950/20 shrink-0 overflow-y-auto">
-            {/* General Section */}
-            <div>
-              <div className="px-2 py-1 font-semibold text-[10px] text-slate-400 uppercase tracking-wider">
-                General
-              </div>
-              <div className="space-y-0.5 mt-1">
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('dashboard')}
-                  className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-left transition-colors ${
-                    activeTab === 'dashboard'
-                      ? 'bg-slate-200 dark:bg-slate-800 text-slate-900 dark:text-white font-semibold'
-                      : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800/60'
-                  }`}
-                >
-                  <LayoutDashboard className="w-3.5 h-3.5 text-slate-500" />
-                  <span>Dashboard</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('auth')}
-                  className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-left transition-colors ${
-                    activeTab === 'auth'
-                      ? 'bg-slate-200 dark:bg-slate-800 text-slate-900 dark:text-white font-semibold'
-                      : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800/60'
-                  }`}
-                >
-                  <Key className="w-3.5 h-3.5 text-slate-500" />
-                  <span>Authentication</span>
-                </button>
-              </div>
-            </div>
+        <div className="flex flex-col sm:flex-row flex-1 overflow-hidden">
+          <nav aria-label="Secciones" className="flex sm:flex-col gap-1 sm:w-52 border-b sm:border-b-0 sm:border-r border-slate-100 dark:border-slate-800 p-2 sm:p-3 text-xs bg-slate-50/40 dark:bg-slate-950/20 shrink-0 overflow-auto">
+            {TABS.map(({ id, label, Icon }) => (
+              <button
+                key={id}
+                type="button"
+                aria-current={activeTab === id ? 'page' : undefined}
+                onClick={() => setActiveTab(id)}
+                className={`shrink-0 flex items-center gap-2 px-2.5 py-1.5 min-h-11 sm:min-h-0 whitespace-nowrap rounded-lg text-left transition-colors ${
+                  activeTab === id
+                    ? 'bg-slate-200 dark:bg-slate-800 text-slate-900 dark:text-white font-semibold'
+                    : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800/60'
+                }`}
+              >
+                <Icon className="w-3.5 h-3.5 text-slate-500" aria-hidden />
+                <span>{label}</span>
+              </button>
+            ))}
+          </nav>
 
-            {/* People Section */}
-            <div>
-              <div className="px-2 py-1 font-semibold text-[10px] text-slate-400 uppercase tracking-wider">
-                People
-              </div>
-              <div className="space-y-0.5 mt-1">
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('users')}
-                  className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-left transition-colors ${
-                    activeTab === 'users'
-                      ? 'bg-slate-200 dark:bg-slate-800 text-slate-900 dark:text-white font-semibold'
-                      : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800/60'
-                  }`}
-                >
-                  <Users className="w-3.5 h-3.5 text-slate-500" />
-                  <span>Users</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('workspaces')}
-                  className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-left transition-colors ${
-                    activeTab === 'workspaces'
-                      ? 'bg-slate-200 dark:bg-slate-800 text-slate-900 dark:text-white font-semibold'
-                      : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800/60'
-                  }`}
-                >
-                  <Briefcase className="w-3.5 h-3.5 text-slate-500" />
-                  <span>Workspaces</span>
+          <div className="flex-1 min-w-0 p-4 sm:p-6 overflow-y-auto space-y-4">
+            {needsData && (
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 dark:text-slate-400">
+                <span role="status">
+                  {loading ? 'Cargando…' : metrics ? `Actualizado: ${dateTime.format(new Date(metrics.generatedAt))}` : ''}
+                </span>
+                <button type="button" onClick={() => void load()} disabled={loading} className="flex items-center gap-1.5 px-2.5 py-1.5 min-h-11 sm:min-h-0 rounded-lg border border-slate-200 dark:border-slate-800 disabled:opacity-50">
+                  <RefreshCw className="w-3.5 h-3.5" aria-hidden /> Actualizar
                 </button>
               </div>
-            </div>
+            )}
+            {needsData && error && (
+              <p role="alert" className="p-3 rounded-lg border border-red-200 bg-red-50 text-xs text-red-800">{error}</p>
+            )}
 
-            {/* Licenses Section */}
-            <div>
-              <div className="px-2 py-1 font-semibold text-[10px] text-slate-400 uppercase tracking-wider">
-                Licenses
-              </div>
-              <div className="space-y-0.5 mt-1">
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('licenses')}
-                  className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-left transition-colors ${
-                    activeTab === 'licenses'
-                      ? 'bg-slate-200 dark:bg-slate-800 text-slate-900 dark:text-white font-semibold'
-                      : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800/60'
-                  }`}
-                >
-                  <Award className="w-3.5 h-3.5 text-slate-500" />
-                  <span>Manage licenses</span>
-                </button>
-              </div>
-            </div>
-          </div>
-
-          {/* Main Panel Content */}
-          <div className="flex-1 p-6 overflow-y-auto">
-            {/* 1. Dashboard Tab (Print 2) */}
             {activeTab === 'dashboard' && (
-              <div className="space-y-6">
-                <h3 className="text-xl font-bold text-slate-900 dark:text-white">
-                  Dashboard
-                </h3>
-
-                {/* 3 Metric Cards */}
-                <div className="grid grid-cols-3 gap-4">
-                  {/* Totals */}
-                  <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-2xs space-y-2">
-                    <div className="font-bold text-xs text-slate-900 dark:text-white">Totals</div>
-                    <div className="space-y-1.5 text-xs">
-                      <div className="flex items-center justify-between">
-                        <span className="text-slate-500">Total users</span>
-                        <span className="font-bold text-sm text-slate-900 dark:text-white">2</span>
-                      </div>
-                      <div className="flex items-center justify-between">
-                        <span className="text-slate-500">Total workspaces</span>
-                        <span className="font-bold text-sm text-slate-900 dark:text-white">5</span>
-                      </div>
-                      <div className="flex items-center justify-between">
-                        <span className="text-slate-500">Total applications</span>
-                        <span className="font-bold text-sm text-slate-900 dark:text-white">29</span>
-                      </div>
+              <>
+                <h3 className="text-xl font-bold text-slate-900 dark:text-white">Resumen</h3>
+                {metrics && (
+                  <>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      <Figures title="Totales" rows={[
+                        ['Usuarios', metrics.totals.users],
+                        ['Espacios de trabajo', metrics.totals.workspaces],
+                        ['Módulos', metrics.totals.modules],
+                        ['Tablas', metrics.totals.tables],
+                        ['Registros', metrics.totals.records],
+                      ]} />
+                      <Figures title="Usuarios nuevos" rows={[
+                        ['Últimas 24 horas', metrics.newUsers.last24h],
+                        ['Últimos 7 días', metrics.newUsers.last7d],
+                        ['Últimos 30 días', metrics.newUsers.last30d],
+                      ]} />
                     </div>
-                  </div>
-
-                  {/* New Users */}
-                  <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-2xs space-y-2">
-                    <div className="font-bold text-xs text-slate-900 dark:text-white">New users</div>
-                    <div className="space-y-1.5 text-xs">
-                      <div className="flex items-center justify-between">
-                        <span className="text-slate-500">New users last 24 hours</span>
-                        <span className="font-bold text-sm text-slate-900 dark:text-white">0</span>
+                    <section className={card} aria-label="Ediciones por día">
+                      <div className="font-semibold text-xs text-slate-800 dark:text-white mb-2">
+                        Ediciones por día (últimos 30 días)
                       </div>
-                      <div className="flex items-center justify-between">
-                        <span className="text-slate-500">New users last 7 days</span>
-                        <span className="font-bold text-sm text-slate-900 dark:text-white">0</span>
-                      </div>
-                      <div className="flex items-center justify-between">
-                        <span className="text-slate-500">New users last 30 days</span>
-                        <span className="font-bold text-sm text-slate-900 dark:text-white">1</span>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Active Users */}
-                  <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-2xs space-y-2">
-                    <div className="font-bold text-xs text-slate-900 dark:text-white">Active users</div>
-                    <div className="space-y-1.5 text-xs">
-                      <div className="flex items-center justify-between">
-                        <span className="text-slate-500">Active users last 24 hours</span>
-                        <span className="font-bold text-sm text-slate-900 dark:text-white">1</span>
-                      </div>
-                      <div className="flex items-center justify-between">
-                        <span className="text-slate-500">Active users last 7 days</span>
-                        <span className="font-bold text-sm text-slate-900 dark:text-white">2</span>
-                      </div>
-                      <div className="flex items-center justify-between">
-                        <span className="text-slate-500">Active users last 30 days</span>
-                        <span className="font-bold text-sm text-emerald-600">2 (+100%)</span>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Activity Chart (Print 2) */}
-                <div className="p-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-2xs">
-                  <div className="flex items-center justify-between mb-3 text-xs">
-                    <div className="font-semibold text-slate-800 dark:text-white">
-                      User activity over time
-                    </div>
-                    <div className="flex items-center gap-4 text-[11px]">
-                      <div className="flex items-center gap-1.5">
-                        <div className="w-3 h-1 bg-emerald-500 rounded" />
-                        <span className="text-slate-500">New users</span>
-                      </div>
-                      <div className="flex items-center gap-1.5">
-                        <div className="w-3 h-1 bg-blue-500 rounded" />
-                        <span className="text-slate-500">Active users</span>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* SVG Chart */}
-                  <div className="h-44 w-full">
-                    <svg className="w-full h-full" viewBox="0 0 600 120" preserveAspectRatio="none">
-                      <line x1="0" y1="100" x2="600" y2="100" stroke="#e2e8f0" strokeDasharray="3 3" />
-                      <line x1="0" y1="50" x2="600" y2="50" stroke="#e2e8f0" strokeDasharray="3 3" />
-                      <line x1="0" y1="10" x2="600" y2="10" stroke="#e2e8f0" strokeDasharray="3 3" />
-                      
-                      {/* Active Users Path */}
-                      <path
-                        d="M 0 50 Q 50 10 100 50 T 200 10 T 300 50 T 400 10 T 500 10 T 600 50"
-                        fill="none"
-                        stroke="#3b82f6"
-                        strokeWidth="2.5"
-                      />
-                      {/* New Users Path */}
-                      <path
-                        d="M 0 100 L 150 100 Q 180 50 200 100 L 600 100"
-                        fill="none"
-                        stroke="#10b981"
-                        strokeWidth="2"
-                      />
-                    </svg>
-                  </div>
-                  <div className="flex justify-between text-[10px] font-mono text-slate-400 mt-2">
-                    <span>Oct 19</span>
-                    <span>Oct 25</span>
-                    <span>Nov 1</span>
-                    <span>Nov 7</span>
-                    <span>Nov 14</span>
-                    <span>Nov 17</span>
-                  </div>
-                </div>
-              </div>
+                      <ActivityChart activity={metrics.activity} />
+                    </section>
+                  </>
+                )}
+              </>
             )}
 
-            {/* 2. Users Tab (Print 4) */}
             {activeTab === 'users' && (
-              <div className="space-y-4">
-                <div className="flex items-center justify-between">
-                  <h3 className="text-xl font-bold text-slate-900 dark:text-white">
-                    All users
-                  </h3>
-                  <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-xs w-64">
-                    <Search className="w-3.5 h-3.5 text-slate-400" />
-                    <input
-                      type="text"
-                      placeholder="Search"
-                      value={searchUser}
-                      onChange={(e) => setSearchUser(e.target.value)}
-                      className="bg-transparent outline-none w-full"
-                    />
-                  </div>
+              <>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-xl font-bold text-slate-900 dark:text-white">Usuarios</h3>
+                  <SearchBox label="Buscar usuarios" value={searchUser} onChange={setSearchUser} />
                 </div>
-
-                <div className="border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden shadow-2xs">
-                  <table className="w-full text-left text-xs">
-                    <thead className="bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800 text-[11px] font-semibold text-slate-500">
-                      <tr>
-                        <th className="py-2.5 px-3">Username</th>
-                        <th className="py-2.5 px-3">Name</th>
-                        <th className="py-2.5 px-3">Workspaces</th>
-                        <th className="py-2.5 px-3">Last login</th>
-                        <th className="py-2.5 px-3">Signed up</th>
-                        <th className="py-2.5 px-3 text-center">Active</th>
-                        <th className="py-2.5 px-3 text-center">2FA</th>
-                        <th className="py-2.5 px-3 text-right"></th>
+                {data && (
+                  <DataTable label="Lista de usuarios" headers={['Correo', 'Nombre', 'Rol', 'Espacios de trabajo', 'Alta', 'Activo']}>
+                    {users.map((u) => (
+                      <tr key={u.id}>
+                        <td className="py-3 px-3 font-mono text-slate-900 dark:text-white">{u.email}</td>
+                        <td className="py-3 px-3 font-medium text-slate-800 dark:text-slate-200">{u.name}</td>
+                        <td className="py-3 px-3">{ROLES[u.role] ?? u.role}</td>
+                        <td className="py-3 px-3"><Chips values={u.workspaces} /></td>
+                        <td className="py-3 px-3 font-mono text-[11px]">{dateTime.format(new Date(u.signedUp))}</td>
+                        <td className="py-3 px-3">{u.isActive ? 'Sí' : 'No'}</td>
                       </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                      {filteredUsers.map((u) => (
-                        <tr key={u.id} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/40">
-                          <td className="py-3 px-3">
-                            <div className="flex items-center gap-2">
-                              <div className="w-6 h-6 rounded-md bg-blue-600 text-white font-bold text-[10px] flex items-center justify-center">
-                                {u.initials}
-                              </div>
-                              <span className="font-mono text-slate-900 dark:text-white">{u.username}</span>
-                            </div>
-                          </td>
-                          <td className="py-3 px-3 font-medium text-slate-800 dark:text-slate-200">{u.name}</td>
-                          <td className="py-3 px-3">
-                            <div className="flex flex-wrap gap-1 max-w-xs">
-                              {u.workspaces.map((w) => (
-                                <span key={w} className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
-                                  {w}
-                                </span>
-                              ))}
-                            </div>
-                          </td>
-                          <td className="py-3 px-3 font-mono text-[11px] text-slate-500">{u.lastLogin}</td>
-                          <td className="py-3 px-3 font-mono text-[11px] text-slate-500">{u.signedUp}</td>
-                          <td className="py-3 px-3 text-center">
-                            <CheckCircle2 className="w-4 h-4 text-emerald-500 inline" />
-                          </td>
-                          <td className="py-3 px-3 text-center">
-                            <span className="text-[10px] font-mono text-slate-400">Disabled</span>
-                          </td>
-                          <td className="py-3 px-3 text-right">
-                            <button type="button" className="text-slate-400 hover:text-slate-600 p-1">
-                              <MoreHorizontal className="w-4 h-4" />
-                            </button>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
+                    ))}
+                  </DataTable>
+                )}
+              </>
             )}
 
-            {/* 3. Workspaces Tab (Print 5) */}
             {activeTab === 'workspaces' && (
-              <div className="space-y-4">
-                <div className="flex items-center justify-between">
-                  <h3 className="text-xl font-bold text-slate-900 dark:text-white">
-                    All workspaces
-                  </h3>
-                  <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-xs w-64">
-                    <Search className="w-3.5 h-3.5 text-slate-400" />
-                    <input
-                      type="text"
-                      placeholder="Search"
-                      value={searchWorkspace}
-                      onChange={(e) => setSearchWorkspace(e.target.value)}
-                      className="bg-transparent outline-none w-full"
-                    />
-                  </div>
+              <>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-xl font-bold text-slate-900 dark:text-white">Espacios de trabajo</h3>
+                  <SearchBox label="Buscar espacios de trabajo" value={searchWorkspace} onChange={setSearchWorkspace} />
                 </div>
-
-                <div className="border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden shadow-2xs">
-                  <table className="w-full text-left text-xs">
-                    <thead className="bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800 text-[11px] font-semibold text-slate-500">
-                      <tr>
-                        <th className="py-2.5 px-3">Name</th>
-                        <th className="py-2.5 px-3">Members</th>
-                        <th className="py-2.5 px-3 text-center">Applications</th>
-                        <th className="py-2.5 px-3 text-right">Row count</th>
-                        <th className="py-2.5 px-3 text-right">Storage Used</th>
-                        <th className="py-2.5 px-3">Created</th>
-                        <th className="py-2.5 px-3 text-right"></th>
+                {metrics && (workspaces.length === 0 ? (
+                  <p className="text-xs text-slate-600 dark:text-slate-400">No hay espacios de trabajo.</p>
+                ) : (
+                  <DataTable label="Lista de espacios de trabajo" headers={['Nombre', 'Miembros', 'Módulos', 'Registros', 'Adjuntos', 'Creado']}>
+                    {workspaces.map((w) => (
+                      <tr key={w.id}>
+                        <td className="py-3 px-3 font-bold text-slate-900 dark:text-white">{w.name}</td>
+                        <td className="py-3 px-3"><Chips values={w.members} /></td>
+                        <td className="py-3 px-3 font-bold">{number.format(w.modules)}</td>
+                        <td className="py-3 px-3 font-mono">{number.format(w.records)}</td>
+                        <td className="py-3 px-3 font-mono">{formatBytes(w.storageBytes)}</td>
+                        <td className="py-3 px-3 font-mono text-[11px]">{dateTime.format(new Date(w.createdAt))}</td>
                       </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                      {filteredWorkspaces.map((w) => (
-                        <tr key={w.id} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/40">
-                          <td className="py-3 px-3 font-bold text-slate-900 dark:text-white">{w.name}</td>
-                          <td className="py-3 px-3">
-                            <div className="flex flex-wrap gap-1 max-w-xs">
-                              {w.members.map((m) => (
-                                <span key={m} className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
-                                  {m}
-                                </span>
-                              ))}
-                            </div>
-                          </td>
-                          <td className="py-3 px-3 text-center font-bold">{w.applications}</td>
-                          <td className="py-3 px-3 text-right font-mono font-semibold">{w.rowCount}</td>
-                          <td className="py-3 px-3 text-right font-mono text-slate-500">{w.storageUsed}</td>
-                          <td className="py-3 px-3 font-mono text-[11px] text-slate-500">{w.created}</td>
-                          <td className="py-3 px-3 text-right">
-                            <button type="button" className="text-slate-400 hover:text-slate-600 p-1">
-                              <MoreHorizontal className="w-4 h-4" />
-                            </button>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
+                    ))}
+                  </DataTable>
+                ))}
+              </>
             )}
 
-            {/* 4. Authentication Tab */}
             {activeTab === 'auth' && (
-              <div className="space-y-4 max-w-lg">
-                <h3 className="text-xl font-bold text-slate-900 dark:text-white">
-                  Authentication Providers
-                </h3>
-                <p className="text-xs text-slate-500">
-                  Proveedores de autenticación habilitados para FluxTable.
+              <div className="space-y-3 max-w-lg">
+                <h3 className="text-xl font-bold text-slate-900 dark:text-white">Autenticación</h3>
+                <p className="text-xs text-slate-600 dark:text-slate-400">
+                  Métodos de acceso que admite FluxTable. Cuáles están activos depende de la configuración del servidor.
                 </p>
-
-                <div className="space-y-3">
-                  <div className="p-3.5 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50/60 dark:bg-emerald-950/20 flex items-center justify-between">
-                    <div>
-                      <div className="font-bold text-xs text-emerald-900 dark:text-emerald-200">Google OAuth SSO</div>
-                      <div className="text-[11px] text-emerald-700 dark:text-emerald-400">Inicio de sesión rápido con cuenta Google (@gmail.com)</div>
-                    </div>
-                    <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-600 text-white">Activo</span>
-                  </div>
-
-                  <div className="p-3.5 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50/60 dark:bg-emerald-950/20 flex items-center justify-between">
-                    <div>
-                      <div className="font-bold text-xs text-emerald-900 dark:text-emerald-200">Cloudflare Access Zero Trust</div>
-                      <div className="text-[11px] text-emerald-700 dark:text-emerald-400">Validación de perímetro por encabezado Cf-Access</div>
-                    </div>
-                    <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-600 text-white">Activo</span>
-                  </div>
-                </div>
+                <ul className="list-disc pl-5 text-xs text-slate-700 dark:text-slate-300 space-y-1">
+                  <li>Correo y contraseña</li>
+                  <li>Cuenta de Google (OAuth)</li>
+                  <li>Cloudflare Access</li>
+                </ul>
               </div>
             )}
 
-            {/* 5. Licenses Tab */}
             {activeTab === 'licenses' && (
               <div className="space-y-4 max-w-lg">
-                <h3 className="text-xl font-bold text-slate-900 dark:text-white">
-                  Manage Licenses
-                </h3>
+                <h3 className="text-xl font-bold text-slate-900 dark:text-white">Licencias</h3>
                 <div className="p-4 rounded-xl border border-blue-200 dark:border-blue-800 bg-blue-50/60 dark:bg-blue-950/20 space-y-2">
                   <div className="flex items-center gap-2 text-blue-900 dark:text-blue-200 font-bold text-sm">
-                    <ShieldCheck className="w-5 h-5 text-accent" />
+                    <ShieldCheck className="w-5 h-5 text-accent" aria-hidden />
                     <span>FluxTable · Edición Open-Source Soberana</span>
                   </div>
                   <p className="text-xs text-blue-800 dark:text-blue-300">
-                    A diferencia de Baserow clásico que bloquea SSO, auditoría y vistas avanzadas bajo planes de pago Premium y Advanced, FluxTable incluye todas las capacidades de base de datos y BI analítico habilitadas de forma 100% gratuita y soberana.
+                    FluxTable incluye todas sus capacidades de base de datos y BI analítico sin planes de pago.
                   </p>
                 </div>
               </div>

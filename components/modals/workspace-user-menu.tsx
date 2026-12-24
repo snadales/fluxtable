@@ -174,7 +174,7 @@ export const WorkspaceUserMenu: React.FC<WorkspaceUserMenuProps> = ({
             className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors text-left"
           >
             <Settings className="w-3.5 h-3.5 text-slate-500" />
-            <span>Admin tools</span>
+            <span>Administración</span>
           </button>
 
           <button
