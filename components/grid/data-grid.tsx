@@ -117,6 +117,40 @@ export const DataGrid: React.FC<DataGridProps> = ({
     return initial;
   });
 
+  // Ancho visible de la grilla: limita la columna fija (#95).
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const [visibleWidth, setVisibleWidth] = useState(0);
+  useEffect(() => {
+    const scroller = scrollRef.current;
+    if (!scroller) return;
+    const observer = new ResizeObserver(() => setVisibleWidth(scroller.clientWidth));
+    observer.observe(scroller);
+    return () => observer.disconnect();
+  }, []);
+
+  /** Ancho en pantalla. No modifica el ancho guardado. */
+  const columnWidth = (col: ColumnDef) => {
+    const width = Math.min(600, Math.max(80, col.width || 170));
+    if (!col.isPrimary || !visibleWidth) return width;
+    const share = window.innerWidth < 768 ? 0.45 : 0.4;
+    return Math.min(width, Math.floor(visibleWidth * share));
+  };
+
+  /** Desplaza la grilla para que la celda con foco no quede bajo las columnas fijas ni cortada. */
+  const revealCell = (cell: HTMLElement) => {
+    const scroller = scrollRef.current;
+    if (!scroller || getComputedStyle(cell).position === 'sticky') return;
+    const area = scroller.getBoundingClientRect();
+    const box = cell.getBoundingClientRect();
+    const sticky = Array.from(cell.parentElement!.children)
+      .filter((item) => getComputedStyle(item).position === 'sticky')
+      .reduce((total, item) => total + item.getBoundingClientRect().width, 0);
+    const hidden = box.left - (area.left + sticky);
+    const overflow = box.right - (area.left + scroller.clientWidth);
+    if (hidden < 0) scroller.scrollLeft += hidden;
+    else if (overflow > 0) scroller.scrollLeft += Math.min(overflow, hidden);
+  };
+
   useEffect(() => {
     if (editingCell && inputRef.current) {
       inputRef.current.focus();
@@ -399,9 +433,9 @@ export const DataGrid: React.FC<DataGridProps> = ({
             value={editValue ?? ''}
             onChange={(e) => { setEditValue(e.target.value); setEditError(null); }}
             onBlur={commitEdit}
-            className={`w-full h-full text-xs px-2.5 py-1 bg-surface border-none outline-none ring-2 text-ink ${editError ? 'ring-danger' : 'ring-accent'}`}
+            className={`w-full h-full text-xs px-2.5 py-1 bg-surface border-none outline-none ring-2 text-ink ${editError ? 'ring-error' : 'ring-accent'}`}
           />
-          {editError && <span id="cell-error" role="alert" className="block pt-1 text-xs text-danger whitespace-normal">{editError}</span>}
+          {editError && <span id="cell-error" role="alert" className="block pt-1 text-xs text-error whitespace-normal">{editError}</span>}
         </>
       );
     }
@@ -416,7 +450,7 @@ export const DataGrid: React.FC<DataGridProps> = ({
       case 'currency': {
         const { formattedText, isNegative } = formatCurrency(rawValue, col.options);
         return (
-          <span className={`font-mono font-medium ${isNegative ? 'text-danger' : 'text-ink'}`}>
+          <span className={`font-mono font-medium ${isNegative ? 'text-error' : 'text-ink'}`}>
             {formattedText}
           </span>
         );
@@ -520,7 +554,11 @@ export const DataGrid: React.FC<DataGridProps> = ({
               aria-selected={isSelected}
               data-cell={`${rowIdx}:${colIdx}`}
               tabIndex={isSelected || (rowIdx === 0 && colIdx === 0 && (!selectedCell || selectedCell.rowIdx >= rows.length || selectedCell.colIdx >= columns.length)) ? 0 : -1}
-              onFocus={() => setSelectedCell({ rowIdx, colIdx })}
+              onFocus={(e) => {
+                setSelectedCell({ rowIdx, colIdx });
+                const cell = e.currentTarget;
+                requestAnimationFrame(() => revealCell(cell));
+              }}
               onPointerDown={(e) => { pointerType.current = e.pointerType; }}
               onClick={(e) => {
                 setSelectedCell({ rowIdx, colIdx });
@@ -531,8 +569,7 @@ export const DataGrid: React.FC<DataGridProps> = ({
                 if (again && !(e.target as HTMLElement).closest('a, button, input, select')) startEdit(rowIdx, colIdx);
               }}
               onDoubleClick={() => startEdit(rowIdx, colIdx)}
-              style={{ width: `${col.width}px`, minWidth: `${col.width}px` }}
-              className={`border-r border-line transition-all ${heightStyles.cell} ${
+              className={`border-r border-line transition-all overflow-hidden whitespace-nowrap text-ellipsis ${heightStyles.cell} ${
                 col.isPrimary ? 'sticky left-[48px] bg-surface z-10 shadow-[1px_0_0_0_rgba(0,0,0,0.06)]' : ''
               } ${
                 isSelected
@@ -545,7 +582,7 @@ export const DataGrid: React.FC<DataGridProps> = ({
           );
         })}
         {/* Celda de relleno responsivo para estirar al 100% */}
-        <td className="w-full min-w-[60px] border-line"></td>
+        <td className="border-line"></td>
       </tr>
     );
   };
@@ -556,19 +593,19 @@ export const DataGrid: React.FC<DataGridProps> = ({
       onKeyDown={handleKeyDown}
       className="flex flex-col border border-line rounded-xl bg-surface shadow-2xs overflow-hidden outline-none select-none"
     >
-      <div className="grid-scroll overflow-x-auto">
+      <div ref={scrollRef} className="grid-scroll overflow-x-auto">
         <table role="grid" aria-label="Registros de la tabla" aria-rowcount={2 + (groupedData ? Object.entries(groupedData).reduce((count, [key, group]) =>
-            count + 1 + (collapsedGroups[key] ? 0 : group.length), 0) : rows.length)} aria-colcount={columns.length + 2} className="w-full border-collapse text-left text-xs">
+            count + 1 + (collapsedGroups[key] ? 0 : group.length), 0) : rows.length)} aria-colcount={columns.length + 2} className="w-full table-fixed border-collapse text-left text-xs">
           {/* Header */}
           <thead>
             <tr className="bg-surface-sunken/80 border-b border-line text-ink-2 font-semibold">
-              <th className="w-12 min-w-[48px] max-w-[48px] px-3 py-2 text-center border-r border-line font-mono text-[11px] text-ink-3 sticky left-0 z-20 bg-surface-sunken">
+              <th className="w-12 px-3 py-2 text-center border-r border-line font-mono text-[11px] text-ink-3 sticky left-0 z-20 bg-surface-sunken">
                 #
               </th>
               {columns.map((col) => (
                 <th
                   key={col.id}
-                  style={{ width: `${col.width}px`, minWidth: `${col.width}px` }}
+                  style={{ width: `${columnWidth(col)}px` }}
                   className={`px-3 py-2 border-r border-line relative ${
                     col.isPrimary ? 'sticky left-[48px] bg-surface-sunken font-bold text-ink z-20 shadow-[1px_0_0_0_rgba(0,0,0,0.08)]' : ''
                   }`}
@@ -687,7 +724,7 @@ export const DataGrid: React.FC<DataGridProps> = ({
                             setActiveHeaderColId(null);
                             onDeleteColumn?.(col.id);
                           }}
-                          className="w-full flex items-center gap-2 px-3 py-2 hover:bg-danger-tint text-danger text-left font-semibold"
+                          className="w-full flex items-center gap-2 px-3 py-2 hover:bg-error-tint text-error text-left font-semibold"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                           <span>Eliminar campo</span>
@@ -698,7 +735,7 @@ export const DataGrid: React.FC<DataGridProps> = ({
                 </th>
               ))}
               {/* Celda de cabecera de relleno para 100% de ancho */}
-              <th className="w-full min-w-[60px] border-b border-line bg-surface-sunken/80"></th>
+              <th className="border-b border-line bg-surface-sunken/80"></th>
             </tr>
           </thead>
 
@@ -822,7 +859,7 @@ export const DataGrid: React.FC<DataGridProps> = ({
                 );
               })}
               {/* Celda de relleno de pie de página para 100% de ancho */}
-              <td className="w-full min-w-[60px] border-line"></td>
+              <td className="border-line"></td>
             </tr>
           </tfoot>
         </table>

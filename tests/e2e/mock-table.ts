@@ -19,6 +19,7 @@ export async function openTable(
   post?: (route: Route) => Promise<void>,
   columns: Record<string, unknown>[] = fields,
   rows: Record<string, unknown>[] = [],
+  views: Record<string, unknown>[] = [],
 ) {
   await page.route('**/*', async (route) => {
     const request = route.request();
@@ -41,6 +42,7 @@ export async function openTable(
       '/api/database/tables/865': { id: 'tabla', legacyId: 865, name: 'Pedidos' },
       '/api/database/fields/table/865': columns,
       '/api/database/rows/table/865': { results: rows },
+      '/api/database/views/table/865': views,
     };
     return route.fulfill({ json: data[url.pathname] ?? [], headers: { 'X-Workspace-Role': 'editor' } });
   });
