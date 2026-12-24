@@ -208,11 +208,11 @@ export class Evaluator {
         if (isNaN(d.getTime())) throw new Error('#VALUE!');
 
         if (unit === 'day' || unit === 'days') {
-          d.setDate(d.getDate() + amount);
+          d.setUTCDate(d.getUTCDate() + amount);
         } else if (unit === 'month' || unit === 'months') {
-          d.setMonth(d.getMonth() + amount);
+          d.setUTCMonth(d.getUTCMonth() + amount);
         } else if (unit === 'year' || unit === 'years') {
-          d.setFullYear(d.getFullYear() + amount);
+          d.setUTCFullYear(d.getUTCFullYear() + amount);
         }
 
         return d.toISOString().split('T')[0];
