@@ -10,6 +10,7 @@ interface TimeRangePickerProps {
 }
 
 const PRESETS: Array<{ id: DateRangeConfig['preset']; label: string }> = [
+  { id: 'all', label: 'Todo el historial' },
   { id: 'today', label: 'Hoy' },
   { id: 'yesterday', label: 'Ayer' },
   { id: 'last_7_days', label: 'Últimos 7 días' },
@@ -38,7 +39,7 @@ export function TimeRangePicker({ value, onChange }: TimeRangePickerProps) {
     return () => window.removeEventListener('keydown', close);
   }, [isOpen]);
 
-  const activePreset = PRESETS.find((p) => p.id === value.preset) || PRESETS[3];
+  const activePreset = PRESETS.find((p) => p.id === value.preset) || PRESETS[0];
 
   const handleSelectPreset = (preset: DateRangeConfig['preset']) => {
     if (preset === 'custom') {
