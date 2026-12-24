@@ -2,6 +2,13 @@
 
 ---
 
+## [2026-12-24] Teléfono en horizontal (snadales/fluxtable#97)
+
+- Con 500 px de alto o menos (y menos de 1024 de ancho): se oculta la barra de pestañas, el selector de tabla comparte fila con las vistas, la navegación inferior muestra solo iconos y la grilla mantiene a la vista los nombres de columna.
+- A 844×390 las filas pasan de 128 px a más de 234 px.
+
+---
+
 ## [2026-12-24] Tablero Kanban con los campos de la tabla (snadales/fluxtable#98)
 
 - La tarjeta muestra el campo principal («Sin nombre» si está vacío) y hasta cuatro campos visibles con valor; la columna, su nombre y la cantidad de registros. Se quitan los campos fijos de importaciones y el «Total FOB».
