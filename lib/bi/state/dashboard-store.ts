@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { DateRangeConfig } from '../analytics/query-builder';
+import { ROW_CREATED_AT } from '../system-fields';
 
 export interface CrossFilterItem {
   field: string;
@@ -42,8 +43,8 @@ export const useDashboardStore = create<DashboardState>((set, get) => ({
   activeDashboard: null,
   activeTabId: null,
   activeTimeRange: {
-    field: 'created_at',
-    preset: 'this_year', // Este año (YTD): el detalle financiero de cierres cubre mayo–septiembre 2026
+    field: ROW_CREATED_AT,
+    preset: 'all',
   },
   crossFilters: {},
   isKioskMode: false,

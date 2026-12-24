@@ -10,8 +10,19 @@ for (const path of ['/t/865/v/ventas?r=fila', '/d/informe?tab=2', '/?dashboard=D
   });
 }
 
-test('restaura vistas, búsquedas, registros y pestañas al navegar', async ({ page, baseURL, context }) => {
-  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+test('restaura vistas, búsquedas, registros y pestañas al navegar', async ({ page, baseURL, context, browserName }) => {
+  if (browserName === 'chromium') {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  } else {
+    // WebKit no permite conceder el portapapeles: se sustituye por uno en memoria.
+    await context.addInitScript(() => {
+      let texto = '';
+      Object.defineProperty(navigator, 'clipboard', { value: {
+        writeText: async (valor: string) => { texto = valor; },
+        readText: async () => texto,
+      } });
+    });
+  }
   const table = { id: 'tabla', legacyId: 865, name: 'Pedidos' };
   const dashboard = { id: 'informe', code: 'D003', name: 'Informe mensual', cards: [],
     tabs: [{ id: 'a', name: 'Resumen anual' }, { id: 'b', name: 'Detalle mensual' }] };

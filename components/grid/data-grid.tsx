@@ -47,6 +47,8 @@ interface DataGridProps {
   onCellChange?: (rowId: string, columnId: string, newValue: any) => void;
   onRowSelect?: (row: RowData) => void;
   onAddRow?: () => void;
+  focusRowId?: string | null;
+  onRowFocused?: () => void;
   highlightRules?: boolean;
   zebraStriping?: boolean;
   rowHeight?: RowHeight;
@@ -65,6 +67,8 @@ export const DataGrid: React.FC<DataGridProps> = ({
   onCellChange,
   onRowSelect,
   onAddRow,
+  focusRowId,
+  onRowFocused,
   highlightRules = true,
   zebraStriping = false,
   rowHeight = 'medium',
@@ -110,6 +114,17 @@ export const DataGrid: React.FC<DataGridProps> = ({
       inputRef.current.focus();
     }
   }, [editingCell]);
+
+  // Fila recién creada: foco en su primera celda editable.
+  useEffect(() => {
+    if (!focusRowId) return;
+    const rowIdx = rows.findIndex((r) => r.id === focusRowId);
+    if (rowIdx < 0) return;
+    const colIdx = Math.max(0, columns.findIndex((c) => c.type !== 'formula'));
+    setSelectedCell({ rowIdx, colIdx });
+    requestAnimationFrame(() => gridRef.current?.querySelector<HTMLElement>(`[data-cell="${rowIdx}:${colIdx}"]`)?.focus());
+    onRowFocused?.();
+  }, [focusRowId, rows, columns, onRowFocused]);
 
   // Cerrar menús al hacer clic fuera
   useEffect(() => {
