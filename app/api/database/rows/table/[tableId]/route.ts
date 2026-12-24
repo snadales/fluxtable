@@ -5,6 +5,7 @@ import { InvalidRowQuery, rowQuery } from '@/lib/row-query';
 import { authorizeTable } from '@/lib/auth/database-access';
 import { applyRecordPolicy } from '@/lib/record-policy';
 import { presentRow, recordEvents } from '@/lib/record-events';
+import { takeContent } from '@/lib/record-content';
 import { uniqueFieldConflict } from '@/lib/unique-field-conflict';
 import { buildActorLineage } from '@/lib/audit/audit-helper';
 
@@ -84,8 +85,11 @@ export async function POST(
       nameToIdMap[f.name] = f.id;
     }
 
+    const notes = takeContent(body, tableFields, userFieldNames);
+    if (notes.denied) return notes.denied;
+
     const rowData: Record<string, any> = {};
-    for (const [key, val] of Object.entries(body)) {
+    for (const [key, val] of Object.entries(notes.rest)) {
       if (key === 'id' || key === 'order') continue;
       const targetId = (Object.hasOwn(nameToIdMap, key) ? nameToIdMap[key] : key);
       rowData[targetId] = val;
@@ -99,7 +103,7 @@ export async function POST(
 
     const created = await db.transaction(async (tx) => {
       const [row] = await tx.insert(schema.records).values({
-        tableId, version: 1, data: rowData,
+        tableId, version: 1, data: rowData, content: notes.content,
         createdBy: `${actor.agentClient}:${actor.actorName}`,
         updatedBy: `${actor.agentClient}:${actor.actorName}`,
         actorLineage,

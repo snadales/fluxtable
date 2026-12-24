@@ -6,7 +6,9 @@ import { mobileGesture } from '@/lib/mobile-gestures';
 import { MobileRecords, RecordField } from '@/components/grid/mobile-records';
 import { decidedTextFields } from '@/lib/decided-text-fields';
 import { QuickNavigation } from '@/components/grid/quick-navigation';
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { createRowQueue } from '@/lib/client/save-row';
+import { createNoteSaver, patchNotes } from '@/lib/client/notes';
 import { DataGrid, ColumnDef, RowData } from '@/components/grid/data-grid';
 import { CalendarView } from '@/components/calendar/calendar-view';
 import { FilterPopover, FilterCondition } from '@/components/grid/filter-popover';
@@ -99,13 +101,58 @@ export default function HomePage() {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedRecord, setSelectedRecord] = useState<RowData | null>(null);
   const recordId = selectedRecord?.id;
+
+  // Escrituras en serie por registro y versión conocida de cada uno.
+  const [rowQueue] = useState(createRowQueue);
+  const versions = useRef(new Map<string, number>());
+  const [, setNoteTick] = useState(0);
+  const [notes] = useState(() => createNoteSaver(
+    (rowId, tableId, content, base) => rowQueue(rowId, async () => {
+      const result = await patchNotes({
+        url: `/api/database/rows/table/${tableId}/${rowId}?user_field_names=true`,
+        content, base, version: versions.current.get(rowId),
+      });
+      if (result.version) versions.current.set(rowId, result.version);
+      if (result.ok) {
+        const apply = (r: RowData) => ({ ...r, content, version: result.version ?? r.version });
+        setRows((prev) => prev.map((r) => (r.id === rowId ? apply(r) : r)));
+        setSelectedRecord((prev) => (prev?.id === rowId ? apply(prev) : prev));
+      }
+      return result;
+    }),
+    () => setNoteTick((n) => n + 1),
+  ));
+
+  // Cambio de registro o cierre: primero se guardan las notas pendientes.
+  const openRecord = async (next: RowData | null) => {
+    if (recordId && recordId !== next?.id && !(await notes.flush(recordId))) {
+      setNotice('No se guardaron las notas; el registro sigue abierto.');
+      return;
+    }
+    setSelectedRecord(next);
+  };
+  const openRecordRef = useRef(openRecord);
+  openRecordRef.current = openRecord;
+
+  // Salidas que no pasan por openRecord (navegar a otra tabla o vista).
+  useEffect(() => {
+    if (!recordId) return;
+    return () => { void notes.flush(recordId).then((ok) => { if (!ok) setNotice('No se guardaron las notas de un registro. Ábrelo para reintentar.'); }); };
+  }, [recordId, notes]);
+
+  useEffect(() => {
+    const warn = (event: BeforeUnloadEvent) => { if (notes.hasPending()) event.preventDefault(); };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [notes]);
+
   useEffect(() => {
     if (!recordId) return;
     const previous = document.activeElement as HTMLElement | null;
     const closeButton = document.querySelector<HTMLElement>('[aria-label="Cerrar registro"]');
     closeButton?.focus();
     function close(event: KeyboardEvent) {
-      if (event.key === 'Escape' && !document.querySelector('dialog[open]')) setSelectedRecord(null);
+      if (event.key === 'Escape' && !document.querySelector('dialog[open]')) void openRecordRef.current(null);
     }
     window.addEventListener('keydown', close);
     return () => {
@@ -501,12 +548,13 @@ export default function HomePage() {
           return {
             id: r.id,
             order: parseFloat(r.order) || 1,
-            version: r.version || 1,
+            version: r._version,
             data: rowData,
-            content: r.content || '## Bitácora de Registro\nNotas y documentación adjunta.',
+            content: r._content ?? '',
             actorLineage: r._actor_lineage || {},
           };
         });
+        mappedRows.forEach((r) => versions.current.set(r.id, r.version));
         setRows(mappedRows);
         return mappedRows;
       } else if (request === dataRequest.current) {
@@ -984,14 +1032,18 @@ export default function HomePage() {
     // Guardado en segundo plano
     setSyncStatus('saving');
     try {
-      const patchRes = await fetch(`/api/database/rows/table/${currentTableId}/${rowId}?user_field_names=true`, {
+      const patchRes = await rowQueue(rowId, () => fetch(`/api/database/rows/table/${currentTableId}/${rowId}?user_field_names=true`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ [colId]: newValue, textos_vistos: textosVistos }),
-      });
+      }));
       if (patchRes.ok) {
         // El servidor puede reiniciar campos protegidos (p. ej. la aprobación al editar el texto).
         const saved = await patchRes.json();
+        if (saved._version) {
+          versions.current.set(rowId, saved._version);
+          setRows((prev) => prev.map((r) => (r.id === rowId ? { ...r, version: saved._version } : r)));
+        }
         const reset = Object.fromEntries(columns
           .filter((c) => c.protegido && c.id !== colId && saved[c.id] !== undefined)
           .map((c) => [c.id, saved[c.id]]));
@@ -1055,10 +1107,11 @@ export default function HomePage() {
         const newRow: RowData = {
           id: created.id,
           order: parseFloat(created.order) || rows.length + 1,
-          version: 1,
+          version: created._version ?? 1,
           data: newPayload,
-          content: '## Nuevo Registro\nRegistro inicializado con éxito.',
+          content: created._content ?? '',
         };
+        versions.current.set(newRow.id, newRow.version);
         setRows((prev) => [newRow, ...prev]);
         if (open) setSelectedRecord(newRow);
         setSyncStatus('saved');
@@ -1081,6 +1134,7 @@ export default function HomePage() {
       });
       if (res.ok) {
         setRows((prev) => prev.filter((r) => r.id !== rowId));
+        notes.discard(rowId);
         if (selectedRecord?.id === rowId) setSelectedRecord(null);
       }
     } catch (e) {
@@ -2061,7 +2115,7 @@ export default function HomePage() {
                   rowHeight={rowHeight}
                   groupByColumnId={groupByColumnId}
                   onCellChange={canEdit ? handleCellChange : undefined}
-                  onRowSelect={(row) => setSelectedRecord(row)}
+                  onRowSelect={(row) => void openRecord(row)}
                   onAddRow={canEdit ? () => handleAddRow() : undefined}
                   onFilterByColumn={(colId) => {
                     setFilters((prev) => [
@@ -2145,7 +2199,7 @@ export default function HomePage() {
                                 e.dataTransfer.setData('text/plain', r.id);
                                 e.dataTransfer.effectAllowed = 'move';
                               }}
-                              onClick={() => setSelectedRecord(r)}
+                              onClick={() => void openRecord(r)}
                               className="p-3 bg-surface rounded-xl border border-line shadow-2xs hover:shadow-md hover:border-accent transition-all cursor-grab active:cursor-grabbing space-y-2"
                             >
                               <div className="flex items-center justify-between">
@@ -2199,7 +2253,7 @@ export default function HomePage() {
                   key={dateField}
                   dateFieldId={dateField}
                   titleFieldId={columns.find(c => c.isPrimary)?.id ?? columns[0]?.id}
-                  onSelectRecord={(row) => setSelectedRecord(row)}
+                  onSelectRecord={(row) => void openRecord(row)}
                   onAddRecord={canEdit ? () => handleAddRow() : undefined}
                 />
               </div>
@@ -2299,7 +2353,7 @@ export default function HomePage() {
       {selectedRecord && (
         <div role={isPhone ? 'dialog' : 'region'} aria-modal={isPhone || undefined} aria-label="Detalle del registro"
           onTouchStart={e => startGesture(e, 'detail')} onTouchCancel={() => { touchOrigin.current = null; }}
-          onTouchEnd={e => { if (endGesture(e, 'detail') === 'back') setSelectedRecord(null); }}
+          onTouchEnd={e => { if (endGesture(e, 'detail') === 'back') void openRecord(null); }}
           onKeyDown={event => {
             if (!isPhone || event.key !== 'Tab') return;
             const controls = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href]')).filter(element => element.getClientRects().length > 0);
@@ -2346,7 +2400,7 @@ export default function HomePage() {
               <button
                 type="button"
                 aria-label="Cerrar registro"
-                onClick={() => setSelectedRecord(null)}
+                onClick={() => void openRecord(null)}
                 className="p-1 rounded-md text-slate-400 hover:text-slate-600 hover:bg-slate-100 dark:hover:bg-slate-800"
               >
                 <X className="w-4 h-4" />
@@ -2423,16 +2477,23 @@ export default function HomePage() {
                 aria-label="Notas y bitácora"
                 readOnly={!canEdit}
                 rows={6}
-                value={selectedRecord.content || ''}
-                onChange={(e) => {
-                  const newContent = e.target.value;
-                  setSelectedRecord((prev) => prev ? { ...prev, content: newContent } : null);
-                  setRows((prev) =>
-                    prev.map((r) => (r.id === selectedRecord.id ? { ...r, content: newContent } : r))
-                  );
-                }}
-                className="w-full text-xs font-mono p-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 focus:outline-none focus:ring-1 focus:ring-blue-500 text-slate-700 dark:text-slate-200"
+                maxLength={100000}
+                placeholder={canEdit ? 'Escribe notas sobre este registro…' : 'Sin notas'}
+                value={notes.dirty(selectedRecord.id)
+                  ? notes.get(selectedRecord.id)!.draft
+                  : selectedRecord.content ?? ''}
+                onChange={(e) => notes.edit(selectedRecord.id, currentTableId, e.target.value, selectedRecord.content ?? '')}
+                onBlur={() => void notes.flush(selectedRecord.id)}
+                className="w-full text-base md:text-xs font-mono p-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 focus:outline-none focus:ring-1 focus:ring-blue-500 text-slate-700 dark:text-slate-200 placeholder:text-slate-400"
               />
+              <p role="status" aria-label="Estado de las notas" className="text-[11px] text-ink-2">
+                {notes.get(selectedRecord.id)?.status === 'saving' && 'Guardando…'}
+                {notes.get(selectedRecord.id)?.status === 'saved' && 'Guardado'}
+                {notes.get(selectedRecord.id)?.status === 'error' && <>
+                  {notes.get(selectedRecord.id)?.message} ·{' '}
+                  <button type="button" onClick={() => void notes.flush(selectedRecord.id)} className="min-h-11 font-semibold text-accent">Reintentar</button>
+                </>}
+              </p>
             </div>
 
             {/* Trazabilidad y Auditoría de Agentes */}
