@@ -2,6 +2,7 @@
 
 import React from 'react';
 import { ColumnDef } from './data-grid';
+import { SheetApply } from './sheet-apply';
 import { X, Eye, EyeOff, CheckSquare, Square } from 'lucide-react';
 
 interface FieldsPopoverProps {
@@ -26,7 +27,7 @@ export const FieldsPopover: React.FC<FieldsPopoverProps> = ({
   const visibleCount = columns.filter(c => !hiddenFieldIds.includes(c.id)).length;
 
   return (
-    <div data-toolbar-popover role="dialog" aria-label="Campos visibles" className="absolute top-full left-0 max-w-[90vw] overflow-auto max-h-[55vh] z-40 w-72 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-xl p-4 text-xs space-y-3">
+    <div data-toolbar-popover role="dialog" aria-label="Campos visibles" className="toolbar-sheet absolute top-full left-0 max-w-[90vw] overflow-auto max-h-[55vh] z-40 w-72 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-xl p-4 text-xs space-y-3">
       <div className="flex items-center justify-between pb-2 border-b border-slate-100 dark:border-slate-800">
         <div>
           <span className="font-semibold text-slate-800 dark:text-white">
@@ -111,6 +112,7 @@ export const FieldsPopover: React.FC<FieldsPopoverProps> = ({
           Ocultar todos
         </button>
       </div>
+      <SheetApply onClose={onClose} />
     </div>
   );
 };
