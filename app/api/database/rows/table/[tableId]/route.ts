@@ -3,7 +3,7 @@ import { db, schema } from '@/db';
 import { eq, and, isNull, count } from 'drizzle-orm';
 import { InvalidRowQuery, rowQuery } from '@/lib/row-query';
 import { authorizeTable } from '@/lib/auth/database-access';
-import { applyRecordPolicy } from '@/lib/record-policy';
+import { applyRecordPolicy, checkRecordValues } from '@/lib/record-policy';
 import { presentRow, recordEvents } from '@/lib/record-events';
 import { takeContent } from '@/lib/record-content';
 import { uniqueFieldConflict } from '@/lib/unique-field-conflict';
@@ -95,7 +95,8 @@ export async function POST(
       rowData[targetId] = val;
     }
 
-    const denied = applyRecordPolicy(tableFields, actor, rowData);
+    const denied = checkRecordValues(tableId, tableFields, rowData) ??
+      applyRecordPolicy(tableFields, actor, rowData);
     if (denied) return denied;
 
     // Resolver actor y trazabilidad

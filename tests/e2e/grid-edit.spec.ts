@@ -37,6 +37,29 @@ const cell = (page: Page, column: number) => page.locator(`[data-cell="0:${colum
 const editor = (page: Page, name: string) => page.getByRole('grid').getByRole('textbox', { name });
 const panel = (page: Page) => page.getByRole('textbox', { name: 'Notas y bitácora' });
 
+test('«abc» en un número deja la celda en edición, sin borrar el valor; Escape cancela', async ({ page, baseURL }) => {
+  const sent: Record<string, unknown>[] = [];
+  await openGrid(page, baseURL!, sent);
+  await cell(page, 1).dblclick();
+  await editor(page, 'Cantidad').fill('abc');
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('grid').getByRole('alert')).toHaveText('Escribe un número válido');
+  await expect(editor(page, 'Cantidad')).toHaveAttribute('aria-invalid', 'true');
+  await test.info().attach('numero-invalido', { body: await page.screenshot(), contentType: 'image/png' });
+  await page.keyboard.press('Escape');
+  await expect(cell(page, 1)).toHaveText('5');
+  expect(sent).toHaveLength(0);
+});
+
+test('un número válido con coma se guarda como número', async ({ page, baseURL }) => {
+  const sent: Record<string, unknown>[] = [];
+  await openGrid(page, baseURL!, sent);
+  await cell(page, 1).dblclick();
+  await editor(page, 'Cantidad').fill('7,5');
+  await page.keyboard.press('Enter');
+  await expect.poll(() => sent).toEqual([{ Cantidad: 7.5 }]);
+});
+
 test('doble clic edita en la celda sin abrir el panel', async ({ page, baseURL }) => {
   await openGrid(page, baseURL!, []);
   await cell(page, 2).dblclick();
@@ -52,7 +75,7 @@ test('entrar y salir sin cambiar no envía nada; Enter guarda una vez; Escape ca
   await page.keyboard.press('Enter');
   await cell(page, 1).dblclick();
   await cell(page, 0).click();
-  await expect(page.getByRole('grid').getByRole('spinbutton')).toHaveCount(0);
+  await expect(page.getByRole('grid').getByRole('textbox')).toHaveCount(0);
 
   await cell(page, 2).dblclick();
   await editor(page, 'Estado').fill('Descartado');
@@ -97,4 +120,32 @@ test.describe('tableta táctil', () => {
     await expect(panel(page)).toBeVisible();
     expect(sent).toEqual([]);
   });
+});
+
+for (const device of [{ name: 'tableta', width: 820, height: 1180 }, { name: 'web', width: 1280, height: 800 }]) {
+  test(`el mensaje de valor inválido se ve en ${device.name}`, async ({ page, baseURL }) => {
+    await page.setViewportSize(device);
+    await openGrid(page, baseURL!, []);
+    await cell(page, 1).dblclick();
+    await editor(page, 'Cantidad').fill('abc');
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('grid').getByRole('alert')).toBeVisible();
+    await test.info().attach(`invalido-${device.name}`, { body: await page.screenshot(), contentType: 'image/png' });
+  });
+}
+
+test('en teléfono, texto inválido en un número muestra el motivo y no guarda', async ({ page, baseURL }) => {
+  const sent: Record<string, unknown>[] = [];
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openGrid(page, baseURL!, sent);
+  await page.getByRole('button', { name: /PRUEBA-1/ }).click();
+  const field = page.getByRole('spinbutton', { name: 'Cantidad' });
+  await field.fill('');
+  await field.pressSequentially('1e');
+  await field.blur();
+  await expect(page.getByRole('alert').filter({ hasText: 'Escribe un número válido' })).toBeVisible();
+  await test.info().attach('invalido-telefono', { body: await page.screenshot(), contentType: 'image/png' });
+  await field.press('Escape');
+  await expect(field).toHaveValue('5');
+  expect(sent).toHaveLength(0);
 });

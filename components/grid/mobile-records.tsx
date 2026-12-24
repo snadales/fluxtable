@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import type { ColumnDef, RowData } from './data-grid';
 import { formatCurrency, formatDate, formatNumber } from '@/lib/formatters';
+import { VALIDATION_MESSAGES, validateRecord } from '@/lib/record-validation';
 
 export function recordValue(column: ColumnDef, value: unknown): string {
   if (value == null || value === '') return '—';
@@ -59,6 +60,18 @@ export function RecordField({ column, value, save }: {
   const range = column.type === 'progress' || column.options?.format === 'percent';
   const initial = value == null ? '' : String(value);
   const [draft, setDraft] = useState(date ? initial.slice(0, 10) : initial);
+  const [error, setError] = useState<string | null>(null);
+  const original = date ? initial.slice(0, 10) : initial;
+  const commit = (input: HTMLInputElement) => {
+    // Con letras, un input numérico entrega "": no debe confundirse con borrar el valor.
+    if (input.validity.badInput) return setError(numeric ? VALIDATION_MESSAGES.INVALID_NUMBER : VALIDATION_MESSAGES.INVALID_DATE);
+    if (draft === original) return setError(null);
+    const { values, errors } = validateRecord({ [column.id]: draft }, [column]);
+    if (errors.length) return setError(errors[0].message);
+    if (!input.validity.valid) return setError('Valor fuera de rango');
+    setError(null);
+    save(draft === '' ? null : values[column.id]);
+  };
   const style = 'w-full min-h-11 rounded-lg border border-line-control bg-surface p-2 text-base text-ink';
   return <label className="block space-y-1 text-sm text-ink">
     <span className="block font-semibold">{column.name}</span>
@@ -73,9 +86,14 @@ export function RecordField({ column, value, save }: {
         inputMode={numeric ? 'decimal' : undefined} step={column.type === 'rating' ? 1 : 'any'}
         min={range || column.type === 'rating' ? 0 : undefined}
         max={range ? 100 : column.type === 'rating' ? 5 : undefined}
-        value={draft} onChange={e => setDraft(e.target.value)} onBlur={e => {
-          if (!e.target.validity.valid || draft === (date ? initial.slice(0, 10) : initial)) return;
-          save(draft === '' ? null : numeric ? Number(draft) : draft);
+        aria-invalid={error ? true : undefined} value={draft}
+        onChange={e => { setDraft(e.target.value); setError(null); }} onBlur={e => commit(e.target)}
+        onKeyDown={e => {
+          if (e.key !== 'Escape' || !error) return;
+          e.stopPropagation();
+          setDraft(original);
+          setError(null);
         }} />}
+    {error && <span role="alert" className="block text-danger">{error}</span>}
   </label>;
 }
