@@ -163,3 +163,11 @@ En un despliegue autorizado, revisar y aplicar `0007_shared_views` y `0008_publi
 - [PWA y accesibilidad](pwa_accesibilidad.md) documenta instalación y las comprobaciones pendientes en dispositivos.
 
 Las migraciones nuevas se probaron con datos previos en PGlite. Las verificaciones detectaron diferencias históricas entre el esquema Drizzle y el historial SQL (`comments`, índice único de membresías y `bases.description`). Revisar la base de destino durante la preparación autorizada. El detalle de la validación local está en [el historial de cambios](../changeLog.md).
+
+## Respaldo y restauración (`scripts/backup.sh`, `scripts/restore_test.sh`)
+
+- `backup.sh` corre en modo **prueba** por defecto. El cron de producción debe pasar `--modo real`; sin eso no se guarda ningún respaldo. `--modo llenar` solo lista lo que borraría la rotación.
+- Horario: 23:30 de Chile (definir la zona en el cron, no fijar la hora en UTC). Restauración de prueba: domingo 04:50 UTC.
+- Requisitos antes de desplegar: monitor de Uptime Kuma propio con su ítem `op://IA/zbook_kuma_push_fluxtable_backup` (ya no se usa el de otro servicio) y, para el aviso separado del NAS, `op://IA/zbook_kuma_push_fluxtable_backup_nas`. Cada monitor con intervalo de latido que alerte tras 26 horas sin señal.
+- Restaurar desde el NAS: `scripts/restore_test.sh /mnt/backups/zbook-dumps/fluxtable`. Nunca restaurar sobre la base de producción.
+- Los scripts van juntos: `respaldo_comun.sh` debe estar en la misma carpeta.

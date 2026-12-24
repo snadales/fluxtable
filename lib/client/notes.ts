@@ -94,7 +94,7 @@ export async function patchNotes(options: {
   base: string;
   version?: number;
   request?: typeof fetch;
-}): Promise<NoteResult & { version?: number }> {
+}): Promise<NoteResult & { version?: number; row?: Record<string, any>; conflicted?: boolean }> {
   const { url, content, base, request = fetch } = options;
   const patch = (version?: number) => request(url, {
     method: 'PATCH',
@@ -103,7 +103,8 @@ export async function patchNotes(options: {
   });
   let response = await patch(options.version);
 
-  if (response.status === 409) {
+  const conflicted = response.status === 409;
+  if (conflicted) {
     const read = await request(url);
     if (!read.ok) return { ok: false, message: 'No se guardó' };
     const current = await read.json();
@@ -114,6 +115,8 @@ export async function patchNotes(options: {
         message: 'No se guardó: otra persona cambió esta nota. Reintentar reemplaza su versión',
         base: remote,
         version: current._version,
+        row: current,
+        conflicted,
       };
     }
     response = await patch(current._version);
@@ -121,5 +124,5 @@ export async function patchNotes(options: {
 
   if (!response.ok) return { ok: false, message: 'No se guardó' };
   const saved = await response.json();
-  return { ok: true, version: saved._version };
+  return { ok: true, version: saved._version, row: saved, conflicted };
 }

@@ -1,131 +1,179 @@
 #!/bin/bash
 # ==============================================================================
-# Dump diario de fluxtable-db (PostgreSQL 16) en formato custom (-Fc).
+# Respaldo diario de FluxTable: base (pg_dump -Fc) y adjuntos, en dos destinos.
 # ==============================================================================
-# Compatible con ZBook, réplica a NAS, rotación de 14 días y Kuma Push.
-# Issue: snadales/fluxtable#49
+# Uso: backup.sh [--modo prueba|llenar|real]   (o BACKUP_MODE; por defecto: prueba)
+#   prueba  copia a una carpeta temporal que se borra al terminar; no avisa ni rota
+#   llenar  solo muestra qué borraría la rotación
+#   real    respaldo verificado en disco local y NAS, con aviso por destino
+# Issues: snadales/fluxtable#49, #130
 # ==============================================================================
-set -euo pipefail
+set -Eeuo pipefail
+umask 077
+# shellcheck source=scripts/respaldo_comun.sh
+. "$(dirname "${BASH_SOURCE[0]}")/respaldo_comun.sh"
 
-BACKUP_DIR="${HOME}/docker/fluxtable/backups"
-KUMA_URL="http://kuma.lan:3002"
-TS=$(date +"%Y%m%d_%H%M%S")
-mkdir -p "${BACKUP_DIR}" && chmod 700 "${BACKUP_DIR}"
+MODO="${BACKUP_MODE:-prueba}"
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --modo) MODO="${2:-}"; shift; [ $# -eq 0 ] || shift ;;
+    --modo=*) MODO="${1#*=}"; shift ;;
+    *) echo "Uso: $0 [--modo prueba|llenar|real]" >&2; exit 2 ;;
+  esac
+done
+case "${MODO}" in prueba|llenar|real) ;; *) echo "Modo desconocido: ${MODO}" >&2; exit 2 ;; esac
 
+BACKUP_DIR="${BACKUP_DIR:-${HOME}/docker/fluxtable/backups}"
+UPLOADS_DIR="${UPLOADS_DIR:-${HOME}/docker/fluxtable/data/uploads}"
+NAS_ROOT="${NAS_ROOT:-/mnt/backups}"
+NAS_DIR="${NAS_DIR:-${NAS_ROOT}/zbook-dumps/fluxtable}"
+NAS_FSTYPE="${NAS_FSTYPE:-cifs}"
+NAS_PAUSA_S="${NAS_PAUSA_S:-20}"
+RETENCION_DIAS="${RETENCION_DIAS:-14}"
 POSTGRES_USER="${POSTGRES_USER:-fluxtable_user}"
 POSTGRES_DB="${POSTGRES_DB:-fluxtable}"
-CONTAINER_NAME="fluxtable-db"
+CONTAINER_NAME="${CONTAINER_NAME:-fluxtable-db}"
 
-# Obtener push token de 1Password Connect en memoria (si existe)
-get_push_token() {
-  python3 - << 'EOF' 2>/dev/null || true
-import json, os, urllib.request, urllib.parse
-connect = os.environ.get("OP_CONNECT_HOST", "http://localhost:8080")
-vault = "p4hzearyjkqiamoh6fhz3wsufy"
-tok_path = os.path.expanduser("~/.config/op-connect/token")
-if not os.path.exists(tok_path):
-    tok_path = "/home/snadales/docker/1password/env/op-connect.env"
-    tok = ""
-    for line in open(tok_path):
-        if line.startswith("OP_CONNECT_TOKEN="):
-            tok = line.strip().split("=", 1)[1].strip("\"'")
-            break
-else:
-    tok = open(tok_path).read().strip()
-
-for title in ["zbook_kuma_push_fluxtable_backup", "zbook_kuma_push_baserow_backup"]:
-    q = urllib.parse.quote(f'title eq "{title}"')
-    try:
-        req = urllib.request.Request(f"{connect}/v1/vaults/{vault}/items?filter={q}", headers={"Authorization": f"Bearer {tok}"})
-        items = json.load(urllib.request.urlopen(req, timeout=5))
-        if items:
-            item_id = items[0]["id"]
-            req = urllib.request.Request(f"{connect}/v1/vaults/{vault}/items/{item_id}", headers={"Authorization": f"Bearer {tok}"})
-            details = json.load(urllib.request.urlopen(req, timeout=5))
-            for f in details.get("fields", []):
-                if f.get("label") in ["credential", "password"] or f.get("id") in ["credential", "password"]:
-                    print(f.get("value", ""))
-                    exit(0)
-    except Exception:
-        continue
-EOF
-}
-
-PUSH_TOKEN="$(get_push_token)"
-
-notify_failure() {
-  local msg="${1:-error-en-backup}"
-  echo "[$(date +'%F %T')] ERROR: ${msg}" >&2
-  if [ -n "${PUSH_TOKEN}" ]; then
-    curl -fsS --max-time 10 "${KUMA_URL}/api/push/${PUSH_TOKEN}?status=down&msg=${msg}" >/dev/null 2>&1 || true
-  fi
-}
-
-trap 'notify_failure script-abortado' ERR
-
-f="${BACKUP_DIR}/fluxtable_pg_${TS}.dump"
-echo "[$(date +'%F %T')] Iniciando pg_dump (-Fc) de ${POSTGRES_DB} en ${CONTAINER_NAME}..."
-docker exec "${CONTAINER_NAME}" pg_dump -U "${POSTGRES_USER}" -Fc "${POSTGRES_DB}" > "${f}.tmp"
-
-# Validación 1: tamaño > 0 bytes
-if [ ! -s "${f}.tmp" ]; then
-  rm -f "${f}.tmp"
-  notify_failure "dump-vacio-${POSTGRES_DB}"
-  exit 1
-fi
-
-# Validación 2: legible y consistente para pg_restore
-if ! docker exec -i "${CONTAINER_NAME}" pg_restore -l < "${f}.tmp" > /dev/null 2>&1; then
-  rm -f "${f}.tmp"
-  notify_failure "dump-corrupto-${POSTGRES_DB}"
-  exit 1
-fi
-
-mv "${f}.tmp" "${f}" && chmod 600 "${f}"
-SIZE=$(du -h "${f}" | cut -f1)
-echo "[$(date +'%F %T')] Respaldo completado y verificado: ${f} (${SIZE})"
-
-# Adjuntos: viven fuera de la base (data/uploads), se empaquetan junto a cada dump
-UPLOADS_DIR="${HOME}/docker/fluxtable/data/uploads"
-u="${BACKUP_DIR}/fluxtable_uploads_${TS}.tar.gz"
-if ! tar -C "${UPLOADS_DIR}" -czf "${u}.tmp" . || ! tar -tzf "${u}.tmp" >/dev/null; then
-  rm -f "${u}.tmp"
-  notify_failure "adjuntos-no-empaquetados"
-  exit 1
-fi
-mv "${u}.tmp" "${u}" && chmod 600 "${u}"
-echo "[$(date +'%F %T')] Adjuntos empaquetados: ${u} ($(tar -tzf "${u}" | grep -vc '/$') archivos)"
-
-# Rotación local: 14 días
-find "${BACKUP_DIR}" \( -name 'fluxtable_pg_*.dump' -o -name 'fluxtable_uploads_*.tar.gz' \) -mtime +14 -delete || true
-
-# Copia al NAS: obligatoria y comparada byte a byte, con reintentos (el automontaje CIFS falla a veces al primer acceso)
-NAS_ROOT="/mnt/backups"
-NAS_DIR="${NAS_ROOT}/zbook-dumps/fluxtable"
-copiar_al_nas() {
-  ls "${NAS_ROOT}/" >/dev/null 2>&1 || return 1
-  findmnt -t cifs -M "${NAS_ROOT}" >/dev/null || return 1
-  [ -d "${NAS_DIR}" ] || mkdir -p "${NAS_DIR}" || [ -d "${NAS_DIR}" ] || return 1
-  local src
-  for src in "${f}" "${u}"; do
-    cp "${src}" "${NAS_DIR}/" && cmp -s "${src}" "${NAS_DIR}/$(basename "${src}")" || return 1
+# Borra lo más antiguo que la retención, pero nunca la copia más reciente de cada tipo.
+# Con "simular" solo lista. El nombre lleva la fecha, así que el orden alfabético es cronológico.
+rotar() {
+  local dir="$1" simular="${2:-}" patron ultimo viejo
+  [ -d "${dir}" ] || return 0
+  for patron in 'fluxtable_pg_*.dump' 'fluxtable_uploads_*.tar.gz' 'fluxtable_sha256_*.txt'; do
+    ultimo="$(find "${dir}" -maxdepth 1 -name "${patron}" | sort | tail -n 1)"
+    [ -n "${ultimo}" ] || continue
+    while IFS= read -r viejo; do
+      [ -n "${viejo}" ] && [ "${viejo}" != "${ultimo}" ] || continue
+      if [ -n "${simular}" ]; then log "LLENAR: borraría ${viejo}"; else rm -f -- "${viejo:?}"; fi
+    done <<< "$(find "${dir}" -maxdepth 1 -name "${patron}" -mtime "+${RETENCION_DIAS}")"
   done
 }
+
+if [ "${MODO}" = llenar ]; then
+  log "LLENAR: simulación de la rotación (${RETENCION_DIAS} días); no se copia ni se borra nada."
+  rotar "${BACKUP_DIR}" simular
+  rotar "${NAS_DIR}" simular
+  exit 0
+fi
+
+TOKEN_LOCAL="" TOKEN_NAS="" TMP_PRUEBA=""
+if [ "${MODO}" = prueba ]; then
+  TMP_PRUEBA="$(mktemp -d)"
+  BACKUP_DIR="${TMP_PRUEBA}/local"
+  NAS_DIR="${TMP_PRUEBA}/nas"
+  log "PRUEBA: copia en carpeta temporal. ESTO NO ES UN RESPALDO (use --modo real)."
+else
+  TOKEN_LOCAL="${KUMA_PUSH_TOKEN-$(token_kuma zbook_kuma_push_fluxtable_backup)}"
+  TOKEN_NAS="${KUMA_PUSH_TOKEN_NAS-$(token_kuma zbook_kuma_push_fluxtable_backup_nas)}"
+  [ -n "${TOKEN_LOCAL}" ] || log "ERROR: sin monitor propio; los avisos no se enviarán." >&2
+  [ -n "${TOKEN_NAS}" ] || log "AVISO: sin monitor propio del NAS; su estado se informa en el monitor principal." >&2
+fi
+
+reportado=0
+TS=$(date +"%Y%m%d_%H%M%S")
+al_salir() {
+  local codigo=$?
+  if [ "${codigo}" -ne 0 ] && [ "${reportado}" -eq 0 ]; then
+    log "ERROR: el respaldo terminó antes de completarse (código ${codigo})." >&2
+    push_kuma "${TOKEN_LOCAL}" down respaldo-local-fallido
+    push_kuma "${TOKEN_NAS}" down sin-copia-en-nas
+  fi
+  # Solo los temporales de esta ejecución.
+  rm -f -- "${BACKUP_DIR:?}/fluxtable_pg_${TS:?}.dump.tmp" \
+    "${BACKUP_DIR:?}/fluxtable_uploads_${TS:?}.tar.gz.tmp" \
+    "${BACKUP_DIR:?}/fluxtable_sha256_${TS:?}.txt.tmp"
+  [ -z "${TMP_PRUEBA}" ] || rm -rf -- "${TMP_PRUEBA:?}"
+}
+trap al_salir EXIT
+
+sha() { sha256sum < "$1" | cut -d' ' -f1; }
+
+# Fija permisos 600 y comprueba. Devuelve 1 si el sistema de archivos no los aplica.
+permisos_600() {
+  chmod 600 "$1" 2>/dev/null || true
+  [ "$(stat -c %a "$1")" = 600 ]
+}
+
+mkdir -p "${BACKUP_DIR}"
+chmod 700 "${BACKUP_DIR}"
+
+f="${BACKUP_DIR}/fluxtable_pg_${TS}.dump"
+log "Iniciando pg_dump (-Fc) de ${POSTGRES_DB} en ${CONTAINER_NAME}..."
+docker exec "${CONTAINER_NAME}" pg_dump -U "${POSTGRES_USER}" -Fc "${POSTGRES_DB}" > "${f}.tmp"
+[ -s "${f}.tmp" ] || { log "ERROR: dump vacío." >&2; exit 1; }
+docker exec -i "${CONTAINER_NAME}" pg_restore -l < "${f}.tmp" >/dev/null 2>&1 || { log "ERROR: dump ilegible." >&2; exit 1; }
+mv "${f}.tmp" "${f}"
+
+# Adjuntos: viven fuera de la base (data/uploads), se empaquetan junto a cada dump.
+u="${BACKUP_DIR}/fluxtable_uploads_${TS}.tar.gz"
+tar -C "${UPLOADS_DIR}" -czf "${u}.tmp" .
+tar -tzf "${u}.tmp" >/dev/null
+mv "${u}.tmp" "${u}"
+
+s="${BACKUP_DIR}/fluxtable_sha256_${TS}.txt"
+(cd "${BACKUP_DIR}" && sha256sum "$(basename "${f}")" "$(basename "${u}")") > "${s}.tmp"
+mv "${s}.tmp" "${s}"
+
+for archivo in "${f}" "${u}" "${s}"; do
+  permisos_600 "${archivo}" || { log "ERROR: no se pudo dejar en 600 ${archivo}." >&2; exit 1; }
+done
+SIZE=$(du -h "${f}" | cut -f1)
+log "Copia local verificada: ${f} (${SIZE})."
+[ "${MODO}" != real ] || rotar "${BACKUP_DIR}"
+
+# Segundo destino: obligatorio, a nombre temporal, comparado con sha256 y renombrado.
+copiar_al_nas() {
+  local src destino tmp
+  if [ "${MODO}" = real ]; then
+    # El automontaje CIFS falla a veces al primer acceso: listar lo despierta.
+    ls "${NAS_ROOT}/" >/dev/null 2>&1 || return 1
+    findmnt -t "${NAS_FSTYPE}" -M "${NAS_ROOT}" >/dev/null || return 1
+  fi
+  mkdir -p "${NAS_DIR}" || [ -d "${NAS_DIR}" ] || return 1
+  for src in "${f}" "${u}" "${s}"; do
+    destino="${NAS_DIR}/$(basename "${src}")"
+    tmp="${destino}.tmp"
+    if ! { cp "${src}" "${tmp}" && [ "$(sha "${src}")" = "$(sha "${tmp}")" ] && mv "${tmp}" "${destino}"; }; then
+      rm -f -- "${tmp:?}"
+      return 1
+    fi
+  done
+}
+
 nas_ok=0
 for intento in 1 2 3; do
   if copiar_al_nas; then nas_ok=1; break; fi
-  echo "[$(date +'%F %T')] Copia al NAS falló (intento ${intento}/3)." >&2
-  sleep 20
+  log "Copia al NAS falló (intento ${intento}/3)." >&2
+  [ "${intento}" -eq 3 ] || sleep "${NAS_PAUSA_S}"
 done
+
 if [ "${nas_ok}" -ne 1 ]; then
-  notify_failure "sin-copia-en-nas"
+  reportado=1
+  if [ -n "${TOKEN_NAS}" ]; then
+    push_kuma "${TOKEN_LOCAL}" up "OK_local_${SIZE}"
+    push_kuma "${TOKEN_NAS}" down sin-copia-en-nas
+  else
+    push_kuma "${TOKEN_LOCAL}" down sin-copia-en-nas
+  fi
+  log "ERROR: sin copia en el NAS; se conserva la local." >&2
   exit 1
 fi
-find "${NAS_DIR}" \( -name 'fluxtable_pg_*.dump' -o -name 'fluxtable_uploads_*.tar.gz' \) -mtime +14 -delete || true
-echo "[$(date +'%F %T')] Dump y adjuntos copiados al NAS y comparados (rotación 14d)."
 
-# Notificación exitosa a Kuma
-if [ -n "${PUSH_TOKEN}" ]; then
-  curl -fsS --max-time 10 "${KUMA_URL}/api/push/${PUSH_TOKEN}?status=up&msg=OK_${SIZE}&ping=" >/dev/null 2>&1 || true
+sin_600=0
+for archivo in "${f}" "${u}" "${s}"; do
+  permisos_600 "${NAS_DIR}/$(basename "${archivo}")" || sin_600=1
+done
+[ "${sin_600}" -eq 0 ] || log "AVISO: el segundo destino no aplica permisos 600; revisar las opciones de montaje." >&2
+
+if [ "${MODO}" = prueba ]; then
+  log "PRUEBA correcta: dump y adjuntos copiados y comparados. No se guardó ningún respaldo."
+  exit 0
 fi
-echo "[$(date +'%F %T')] fluxtable: Backup diario exitoso y certificado."
+
+rotar "${NAS_DIR}"
+log "Dump y adjuntos en el NAS, con la misma suma sha256."
+reportado=1
+push_kuma "${TOKEN_LOCAL}" up "OK_${SIZE}"
+push_kuma "${TOKEN_NAS}" up "OK_${SIZE}"
+[ -n "${TOKEN_LOCAL}" ] || { log "ERROR: respaldo hecho, pero sin monitor propio." >&2; exit 1; }
+log "fluxtable: respaldo diario correcto."
