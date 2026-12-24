@@ -128,6 +128,10 @@ Aplica a crear, editar, crear en lote y editar en lote, y solo a los campos envi
 
 `FLUXTABLE_VALIDATION_MODE` define el modo: `warn` (por defecto, también ante un valor desconocido) guarda y registra tabla, campo y código, sin el valor; `enforce` responde 400 `{ error, code, message, field, fieldId, errors[] }` y no escribe nada. En lote se rechaza el lote completo y `index` indica el primer elemento inválido. Un porcentaje fuera de rango en un campo numérico se rechaza en ambos modos.
 
+### Autoría de los registros
+
+Listar, leer, crear y editar (también en lote) entregan `_created_by`, `_updated_by` (`cliente:nombre` o `null`), `_created_at` y `_updated_at`. No se incluyen en los avisos de webhooks ni en los enlaces públicos.
+
 ### 2.4. Eliminar Registro (Soft Delete / Papelera)
 ```http
 DELETE /api/v1/workspaces/{workspaceId}/tables/{tableId}/records/{recordId}

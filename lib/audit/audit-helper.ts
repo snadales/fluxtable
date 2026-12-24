@@ -67,7 +67,7 @@ export function buildActorLineage(
     timestamp: new Date().toISOString(),
   };
 
-  if (action === 'create' || !lineage.createdBy) {
+  if (action === 'create') {
     lineage.createdBy = stamp;
   }
   

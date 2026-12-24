@@ -32,6 +32,8 @@ export interface RowData {
   content?: string;
   createdBy?: string;
   updatedBy?: string;
+  createdAt?: string;
+  updatedAt?: string;
   actorLineage?: {
     createdBy?: { actor: string; name: string; timestamp: string };
     updatedBy?: { actor: string; name: string; timestamp: string };

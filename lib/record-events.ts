@@ -15,7 +15,14 @@ export function presentRow(row: Row, fields: Field[], names: boolean, lineage = 
     id: row.id,
     order: `${row.order}.00000000000000000000`,
     _version: row.version,
-    ...(content && { _content: row.content ?? null }),
+    // La autoría va en las respuestas de la API, no en los avisos ni en los enlaces públicos.
+    ...(content && {
+      _content: row.content ?? null,
+      _created_by: row.createdBy,
+      _updated_by: row.updatedBy,
+      _created_at: row.createdAt,
+      _updated_at: row.updatedAt,
+    }),
     ...(lineage && { _actor_lineage: row.actorLineage ?? {} }),
   };
 }
