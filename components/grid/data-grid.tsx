@@ -22,6 +22,7 @@ export interface ColumnDef {
   isPrimary?: boolean;
   options?: any;
   protegido?: unknown;
+  required?: boolean;
 }
 
 export interface RowData {

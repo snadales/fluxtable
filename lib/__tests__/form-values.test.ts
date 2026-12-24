@@ -60,3 +60,12 @@ describe('formulario: valores escritos', () => {
       .toEqual([1234.5, 1234.5, 1000, 0.5, -3.2, null, null]);
   });
 });
+
+it('marca los campos obligatorios vacíos, salvo las casillas (#94)', () => {
+  const columns = [
+    { id: 'Código', type: 'text', required: true },
+    { id: 'Canales', type: 'multiselect', required: true },
+    { id: 'Listo', type: 'boolean', required: true },
+  ];
+  expect(Object.keys(readFormValues(columns, new FormData()).errors)).toEqual(['Código', 'Canales']);
+});

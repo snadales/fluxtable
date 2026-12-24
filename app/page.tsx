@@ -562,6 +562,7 @@ export default function HomePage() {
               isPrimary: !!f.isPrimary,
               options: f.options || {},
               protegido: f.protegido ?? undefined,
+              required: !!f.required,
             }));
             setColumns(currentCols);
           } else {
