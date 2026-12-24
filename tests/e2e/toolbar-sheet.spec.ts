@@ -49,3 +49,31 @@ for (const width of [820, 1280]) {
     await expect(page.getByRole('button', { name: 'Aplicar', exact: true })).toHaveCount(0);
   });
 }
+
+// Safari de iOS recorta una hoja fija dentro de contenedores con overflow y amplía la página si el campo
+// tiene menos de 16 px; Playwright no reproduce ninguno de los dos, así que se comprueban sus causas (#99).
+test('en iPhone horizontal ningún contenedor recorta los filtros ni el campo provoca zoom', async ({ page, baseURL }) => {
+  await page.setViewportSize({ width: 844, height: 280 });
+  await openTable(page, baseURL!, [], '/t/865');
+  const open = page.getByRole('button', { name: /^Filtro( \(\d+\))?$/ });
+  await open.click();
+  const sheet = page.getByRole('dialog', { name: 'Filtros de vista' });
+  for (let i = 0; i < 3; i++) await sheet.getByRole('button', { name: 'Añadir condición' }).click();
+  await fillsScreen(page, 'Filtros de vista');
+  const clipping = () => open.evaluate((el) => {
+    let count = 0;
+    for (let node = el.parentElement; node && !node.matches('body'); node = node.parentElement) {
+      if (getComputedStyle(node).overflow !== 'visible') count++;
+    }
+    return count;
+  });
+  expect(await clipping()).toBe(0);
+  for (const field of await sheet.locator('input, select').all()) {
+    expect(await field.evaluate((el) => parseFloat(getComputedStyle(el).fontSize))).toBeGreaterThanOrEqual(16);
+  }
+  expect(await onTop(page, 'Aplicar')).toBe(true);
+  expect(await onTop(page, 'Cerrar filtros')).toBe(true);
+  await page.getByRole('button', { name: 'Aplicar', exact: true }).click();
+  await expect(sheet).toHaveCount(0);
+  expect(await clipping()).toBeGreaterThan(0);
+});

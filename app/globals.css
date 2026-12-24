@@ -125,8 +125,13 @@ body {
   .table-toolbar .toolbar-sheet {
     position: fixed; inset: 0; z-index: var(--z-sheet); display: flex; flex-direction: column;
     width: 100%; max-width: none; height: 100dvh; max-height: none; margin: 0; border: 0; border-radius: 0;
-    overflow: auto; overscroll-behavior: contain; padding: 0 1rem; scroll-padding: 4rem 0 6rem;
+    overflow: auto; overscroll-behavior: contain; scroll-padding: 4rem 0 6rem;
+    padding: 0 max(1rem, env(safe-area-inset-right)) 0 max(1rem, env(safe-area-inset-left));
   }
+  /* Safari de iOS recorta una hoja fija dentro de contenedores con overflow (#99): mientras está abierta, no recortan. */
+  .app-shell:has(.toolbar-sheet), .app-shell :has(.toolbar-sheet) { overflow: visible !important; min-width: 0; min-height: 0; }
+  /* Con menos de 16 px Safari amplía la página al enfocar y la hoja queda cortada. */
+  .toolbar-sheet :is(input, select, textarea) { font-size: 16px !important; }
   .toolbar-sheet > * { flex-shrink: 0; }
   .toolbar-sheet > :first-child {
     position: sticky; top: 0; z-index: 1; background: var(--surface);
