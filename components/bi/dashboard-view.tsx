@@ -90,7 +90,8 @@ export function DashboardView({ onNewCard, onNavigateToTable, onInspectKpi, curr
 
   const access: DashboardCapabilities = { ...LEGACY_ACCESS, ...(activeDashboard.access || {}) };
   const canEdit = access.canEdit !== false;
-  const addCard = canEdit ? onNewCard : undefined;
+  // Definir consultas nuevas exige además ser editor del workspace (snadales/fluxtable#120).
+  const addCard = canEdit && activeDashboard.access?.canAddCards !== false ? onNewCard : undefined;
   const roleBadge = isShareRole(access.effectiveRole) ? SHARE_ROLE_LABELS[access.effectiveRole] : null;
 
   const copyLink = async () => {

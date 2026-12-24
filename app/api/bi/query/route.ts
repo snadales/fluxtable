@@ -6,10 +6,10 @@ import { biCacheManager } from '@/lib/bi/analytics/cache-manager';
 import { biPoolManager, BiSourceType } from '@/lib/bi/connectors/pool-manager';
 import { db } from '@/db';
 import { sql } from 'drizzle-orm';
-import { tables } from '@/db/schema';
-import { tableAccess } from '@/lib/auth/database-access';
+import { hasRole } from '@/lib/auth/database-access';
+import { denyRelation } from '@/lib/auth/relation-access';
 import { bindQuery, localRelation, validQueryStructure } from '@/lib/bi/analytics/query-policy';
-import { actorOf, authorizeCard } from '@/lib/auth/dashboard-access';
+import { actorOf, authorizeCard, forbidden, workspaceIdsFor } from '@/lib/auth/dashboard-access';
 import { mergeSharedQueryConfig } from '@/lib/auth/dashboard-permissions';
 import { resolveSystemFields, usesSystemFields } from '@/lib/bi/system-fields';
 
@@ -27,20 +27,38 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'FORBIDDEN', message: 'Solo un superadmin puede enviar SQL' }, { status: 403 });
     }
 
-    // #54: un invitado no envía SQL ni consultas libres. Solo ejecuta la consulta guardada de una
-    // tarjeta de un dashboard que puede ver; el cliente aporta rango de fechas y filtros.
-    if (actor.role === 'shared') {
-      if (!body.cardId || body.rawSql) {
-        return NextResponse.json(
-          { error: 'FORBIDDEN', message: 'Los invitados solo pueden consultar tarjetas de dashboards compartidos' },
-          { status: 403 }
-        );
-      }
+    // snadales/fluxtable#54 y #120: quien no edita el workspace de la tarjeta no define consultas.
+    // Solo ejecuta la guardada en una tarjeta que puede ver, sumando rango de fechas y filtros.
+    const isSuperadmin = !actor.isApiToken && actor.role === 'superadmin';
+    let storedQuery = false;
+    if (actor.role === 'shared' && (!body.cardId || body.rawSql)) {
+      return NextResponse.json(
+        { error: 'FORBIDDEN', message: 'Los invitados solo pueden consultar tarjetas de dashboards compartidos' },
+        { status: 403 }
+      );
+    }
+    if (body.cardId && !isSuperadmin) {
       const access = await authorizeCard(actor, String(body.cardId), 'view');
       if (!access.ok) return access.response;
-      body.sourceType = access.card.sourceType || 'local_baserow';
-      body.queryConfig = mergeSharedQueryConfig(access.card.queryConfigJson as any, body.queryConfig);
-      delete body.params;
+      if (!access.workspaceRole || !hasRole(access.workspaceRole, 'editor')) {
+        storedQuery = true;
+        body.sourceType = access.card.sourceType || 'local_baserow';
+        body.queryConfig = mergeSharedQueryConfig(access.card.queryConfigJson as any, body.queryConfig);
+        delete body.params;
+        if (actor.isApiToken && body.sourceType !== 'local_baserow' && actor.permissions?.tables !== 'all') {
+          return forbidden('El token no alcanza esta fuente de datos');
+        }
+      }
+    }
+    if (!body.cardId && !isSuperadmin) {
+      // Consultas libres fuera de las tablas propias: exigen poder editar algún workspace.
+      const table = body.queryConfig?.tableOrView;
+      const ownView = (body.sourceType || 'local_baserow') === 'local_baserow'
+        && typeof table === 'string' && localRelation(table)?.namespace === 'bi_views';
+      const allowed = ownView || (actor.isApiToken
+        ? actor.permissions?.tables === 'all'
+        : (await workspaceIdsFor(actor, 'editor')).length > 0);
+      if (!allowed) return forbidden('No tienes permiso para consultar esta fuente de datos');
     }
 
     const sourceType: BiSourceType = body.sourceType || 'local_baserow';
@@ -58,16 +76,10 @@ export async function POST(req: NextRequest) {
       if (sourceType === 'local_baserow') {
         const relation = localRelation(body.queryConfig.tableOrView);
         if (!relation) return NextResponse.json({ error: 'FORBIDDEN' }, { status: 403 });
-        // Las vistas generadas llevan los ocho primeros dígitos del UUID. Los invitados
-        // ya están limitados a la tarjeta autorizada por los permisos de dashboard.
-        if (relation.namespace === 'bi_views' && actor.role !== 'shared' && actor.role !== 'superadmin') {
-          const prefix = /^tbl_.+_([a-f0-9]{8})$/.exec(relation.name)?.[1];
-          if (!prefix) return NextResponse.json({ error: 'FORBIDDEN' }, { status: 403 });
-          const matches = await db.select({ id: tables.id }).from(tables)
-            .where(sql`left(${tables.id}::text, 8) = ${prefix}`).limit(2);
-          if (matches.length !== 1) return NextResponse.json({ error: 'NOT_FOUND' }, { status: 404 });
-          const access = await tableAccess(auth.user, matches[0].id, 'viewer');
-          if (!access.authenticated) return access.response;
+        // Quien usa la consulta guardada sin ser token ya quedó autorizado por el dashboard.
+        if (!storedQuery || actor.isApiToken) {
+          const denied = await denyRelation(auth.user, relation);
+          if (denied) return denied;
         }
         if (usesSystemFields(queryConfig)) {
           const { rows: found } = await db.execute(sql`SELECT column_name FROM information_schema.columns

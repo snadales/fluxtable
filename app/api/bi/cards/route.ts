@@ -4,6 +4,8 @@ import { db } from '@/db';
 import { biCards } from '@/db/schema';
 import { eq } from 'drizzle-orm';
 import { actorOf, authorizeDashboard, forbidden } from '@/lib/auth/dashboard-access';
+import { hasRole } from '@/lib/auth/database-access';
+import { denyCardQuery } from '@/lib/auth/relation-access';
 
 export async function POST(req: NextRequest) {
   const auth = await requireAuth(req);
@@ -19,14 +21,19 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // #54: crear tarjetas exige poder editar el dashboard. Un invitado (aunque sea propietario)
-    // no define consultas nuevas: eso le daría lectura de cualquier tabla u origen.
+    // #54 y #120: crear tarjetas exige editar el dashboard y ser editor de su workspace. Un invitado
+    // (aunque sea propietario) no define consultas nuevas.
     const actor = actorOf(auth.user);
     if (actor.role === 'shared') {
       return forbidden('Los invitados no pueden crear tarjetas nuevas');
     }
     const access = await authorizeDashboard(actor, String(body.dashboardId), 'edit');
     if (!access.ok) return access.response;
+    if (!access.workspaceRole || !hasRole(access.workspaceRole, 'editor')) {
+      return forbidden('Solo un editor del workspace puede crear tarjetas');
+    }
+    const denied = await denyCardQuery(auth.user, body.sourceType, body.queryConfigJson);
+    if (denied) return denied;
     const dashboardId = access.dashboard.id;
 
     // Código correlativo K001, G001, T001

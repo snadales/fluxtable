@@ -15,7 +15,7 @@ interface FolderTreeSidebarProps {
 export function FolderTreeSidebar({ onNewDashboard, onNewFolder }: FolderTreeSidebarProps) {
   const { 
     dashboards, folders, activeDashboard, selectDashboard, 
-    searchQuery, setSearchQuery 
+    searchQuery, setSearchQuery, canCreate
   } = useDashboardStore();
 
   const [expandedFolders, setExpandedFolders] = useState<Record<string, boolean>>({});
@@ -50,14 +50,16 @@ export function FolderTreeSidebar({ onNewDashboard, onNewFolder }: FolderTreeSid
             </h2>
           </div>
           <div className="flex items-center gap-1">
-            <button
-              type="button"
-              onClick={onNewDashboard}
-              className="p-1 text-slate-500 hover:text-blue-600 hover:bg-slate-200/60 rounded transition-colors"
-              title="Nuevo Dashboard"
-            >
-              <Plus className="w-3.5 h-3.5" />
-            </button>
+            {canCreate && (
+              <button
+                type="button"
+                onClick={onNewDashboard}
+                className="p-1 text-slate-500 hover:text-blue-600 hover:bg-slate-200/60 rounded transition-colors"
+                title="Nuevo Dashboard"
+              >
+                <Plus className="w-3.5 h-3.5" />
+              </button>
+            )}
           </div>
         </div>
 

@@ -111,7 +111,7 @@ beforeAll(async () => {
 }, 30000);
 afterAll(async () => { await state.test?.client.close(); });
 
-it.each([['viewer', 403], ['shared', 403], ['externo', 404], ['superadmin', 404], ['lectura', 403], ['ajeno', 403], ['limitado', 403], ['nadie', 401]] as const)(
+it.each([['viewer', 403], ['shared', 403], ['externo', 404], ['superadmin', 404], ['lectura', 403], ['ajeno', 404], ['limitado', 403], ['nadie', 401]] as const)(
   'impide a %s gestionar enlaces incluso con permisos de dashboard', async (role, status) => {
     for (const method of ['GET', 'POST', 'DELETE'] as const) {
       expect((await request(method, undefined, role)).status).toBe(status);

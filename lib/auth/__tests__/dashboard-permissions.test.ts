@@ -2,12 +2,10 @@ import { describe, it, expect } from 'vitest';
 import {
   Actor,
   buildDashboardLink,
-  canCreateDashboards,
   computeCapabilities,
   isApiPathAllowedForShared,
   isValidEmail,
   mergeSharedQueryConfig,
-  seesAllDashboards,
   validateShareDelete,
   validateShareUpsert,
 } from '../dashboard-permissions';
@@ -22,64 +20,70 @@ const actor = (role: string, extra: Partial<Actor> = {}): Actor => ({
 
 describe('computeCapabilities', () => {
   it('superadmin tiene todo aunque no tenga share', () => {
-    const c = computeCapabilities(actor('superadmin'), null);
+    const c = computeCapabilities(actor('superadmin'), null, null);
     expect(c).toMatchObject({ canView: true, canEdit: true, canDelete: true, canShare: true, canManageShares: true });
     expect(c.grantableRoles).toEqual(['lector', 'colaborador', 'propietario']);
   });
 
-  it('member sigue como antes: ve, edita y borra todo, pero no comparte sin share', () => {
-    const c = computeCapabilities(actor('member'), null);
-    expect(c).toMatchObject({ canView: true, canEdit: true, canDelete: true, canShare: false, effectiveRole: 'miembro' });
+  it.each([
+    ['owner', true, true, true],
+    ['admin', true, true, true],
+    ['editor', true, false, false],
+    ['viewer', false, false, false],
+  ] as const)('member %s del workspace', (role, canEdit, canDelete, canShare) => {
+    expect(computeCapabilities(actor('member'), null, role))
+      .toMatchObject({ canView: true, canEdit, canDelete, canShare, canManageShares: canShare, effectiveRole: 'miembro' });
   });
 
-  it('member con share de propietario administra accesos', () => {
-    const c = computeCapabilities(actor('member'), 'propietario');
-    expect(c.canManageShares).toBe(true);
-    expect(c.effectiveRole).toBe('propietario');
+  it('member sin pertenencia ni share no ve nada', () => {
+    expect(computeCapabilities(actor('member'), null, null).canView).toBe(false);
   });
 
-  it('token API: como antes (ve y edita) y nunca comparte', () => {
-    const c = computeCapabilities(actor('api_token', { isApiToken: true }), 'propietario');
-    expect(c).toMatchObject({ canView: true, canEdit: true, canShare: false, canManageShares: false });
+  it('el acceso es la unión del rol del workspace y del share, y el share nunca borra', () => {
+    expect(computeCapabilities(actor('member'), 'propietario', 'viewer'))
+      .toMatchObject({ canEdit: true, canDelete: false, canManageShares: true, effectiveRole: 'propietario' });
+    expect(computeCapabilities(actor('member'), 'lector', null)).toMatchObject({ canView: true, canEdit: false });
   });
 
-  it('invitado sin share no ve nada', () => {
-    expect(computeCapabilities(actor('shared'), null).canView).toBe(false);
+  it('token API: según su rol en el workspace; borra solo con permiso explícito y nunca comparte', () => {
+    const token = actor('api_token', { isApiToken: true });
+    expect(computeCapabilities(token, 'propietario', null).canView).toBe(false);
+    expect(computeCapabilities(token, null, 'viewer')).toMatchObject({ canView: true, canEdit: false });
+    expect(computeCapabilities(token, null, 'editor')).toMatchObject({ canEdit: true, canDelete: false, canShare: false });
+    expect(computeCapabilities({ ...token, permissions: { delete: true } }, null, 'editor').canDelete).toBe(true);
+    expect(computeCapabilities({ ...token, permissions: { delete: true } }, null, 'viewer').canDelete).toBe(false);
+  });
+
+  it('invitado sin share no ve nada, aunque figure en el workspace', () => {
+    expect(computeCapabilities(actor('shared'), null, 'owner').canView).toBe(false);
   });
 
   it('invitado lector: solo ve', () => {
-    const c = computeCapabilities(actor('shared'), 'lector');
+    const c = computeCapabilities(actor('shared'), 'lector', null);
     expect(c).toMatchObject({ canView: true, canEdit: false, canDelete: false, canShare: false });
   });
 
   it('invitado colaborador: ve y comparte solo como lector', () => {
-    const c = computeCapabilities(actor('shared'), 'colaborador');
+    const c = computeCapabilities(actor('shared'), 'colaborador', null);
     expect(c).toMatchObject({ canView: true, canEdit: false, canShare: true, canManageShares: false });
     expect(c.grantableRoles).toEqual(['lector']);
   });
 
   it('invitado propietario: edita y administra, pero no borra el dashboard', () => {
-    const c = computeCapabilities(actor('shared'), 'propietario');
+    const c = computeCapabilities(actor('shared'), 'propietario', null);
     expect(c).toMatchObject({ canView: true, canEdit: true, canDelete: false, canManageShares: true });
   });
 
   it('pending no tiene acceso', () => {
-    expect(computeCapabilities(actor('pending'), 'propietario').canView).toBe(false);
-  });
-
-  it('seesAllDashboards / canCreateDashboards', () => {
-    expect(seesAllDashboards(actor('member'))).toBe(true);
-    expect(seesAllDashboards(actor('shared'))).toBe(false);
-    expect(canCreateDashboards(actor('shared'))).toBe(false);
-    expect(canCreateDashboards(actor('x', { isApiToken: true }))).toBe(true);
+    expect(computeCapabilities(actor('pending'), 'propietario', 'owner').canView).toBe(false);
   });
 });
 
 describe('validateShareUpsert', () => {
   const owner = actor('shared');
-  const ownerCaps = computeCapabilities(owner, 'propietario');
+  const ownerCaps = computeCapabilities(owner, 'propietario', null);
   const colab = actor('shared', { id: 'colab', email: 'colab@ejemplo.cl' });
-  const colabCaps = computeCapabilities(colab, 'colaborador');
+  const colabCaps = computeCapabilities(colab, 'colaborador', null);
   const base = { existingRole: null, ownerCount: 1 } as const;
 
   it('propietario puede otorgar cualquier rol', () => {
@@ -98,7 +102,7 @@ describe('validateShareUpsert', () => {
   });
 
   it('lector no comparte', () => {
-    const r = validateShareUpsert({ ...base, actor: owner, caps: computeCapabilities(owner, 'lector'), targetEmail: 'a@b.cl', role: 'lector' });
+    const r = validateShareUpsert({ ...base, actor: owner, caps: computeCapabilities(owner, 'lector', null), targetEmail: 'a@b.cl', role: 'lector' });
     expect(r).toMatchObject({ ok: false, status: 403 });
   });
 
@@ -114,7 +118,7 @@ describe('validateShareUpsert', () => {
 
   it('no se degrada al último propietario', () => {
     const sa = actor('superadmin');
-    const r = validateShareUpsert({ actor: sa, caps: computeCapabilities(sa, null), targetEmail: 'p@b.cl', role: 'lector', existingRole: 'propietario', ownerCount: 1 });
+    const r = validateShareUpsert({ actor: sa, caps: computeCapabilities(sa, null, null), targetEmail: 'p@b.cl', role: 'lector', existingRole: 'propietario', ownerCount: 1 });
     expect(r).toMatchObject({ ok: false, status: 409, error: 'LAST_OWNER' });
   });
 });
@@ -123,17 +127,17 @@ describe('validateShareDelete', () => {
   const owner = actor('shared');
   const colab = actor('shared', { id: 'colab' });
   it('propietario quita cualquiera salvo el último propietario', () => {
-    const caps = computeCapabilities(owner, 'propietario');
+    const caps = computeCapabilities(owner, 'propietario', null);
     expect(validateShareDelete({ actor: owner, caps, existing: { role: 'colaborador', createdBy: null }, ownerCount: 1 }).ok).toBe(true);
     expect(validateShareDelete({ actor: owner, caps, existing: { role: 'propietario', createdBy: null }, ownerCount: 1 })).toMatchObject({ status: 409 });
   });
   it('colaborador solo quita lectores que él otorgó', () => {
-    const caps = computeCapabilities(colab, 'colaborador');
+    const caps = computeCapabilities(colab, 'colaborador', null);
     expect(validateShareDelete({ actor: colab, caps, existing: { role: 'lector', createdBy: 'colab' }, ownerCount: 1 }).ok).toBe(true);
     expect(validateShareDelete({ actor: colab, caps, existing: { role: 'lector', createdBy: 'otro' }, ownerCount: 1 })).toMatchObject({ status: 403 });
   });
   it('404 si el correo no tiene acceso', () => {
-    const caps = computeCapabilities(owner, 'propietario');
+    const caps = computeCapabilities(owner, 'propietario', null);
     expect(validateShareDelete({ actor: owner, caps, existing: null, ownerCount: 1 })).toMatchObject({ status: 404 });
   });
 });

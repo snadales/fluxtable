@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAuth } from '@/lib/auth/auth-guard';
 import { db } from '@/db';
-import { biDashboards, biDashboardTabs, workspaces } from '@/db/schema';
+import { biDashboards, biDashboardTabs } from '@/db/schema';
 import { eq, desc, asc, inArray } from 'drizzle-orm';
-import { actorOf, forbidden, visibleDashboardIds } from '@/lib/auth/dashboard-access';
-import { canCreateDashboards } from '@/lib/auth/dashboard-permissions';
+import {
+  actorOf, creationWorkspace, findFolder, forbidden, foreignContainer, visibleDashboardIds, workspaceIdsFor,
+} from '@/lib/auth/dashboard-access';
 
 export async function GET(req: NextRequest) {
   const auth = await requireAuth(req);
@@ -12,8 +13,10 @@ export async function GET(req: NextRequest) {
 
   try {
     // #54: un invitado (rol `shared`) solo ve los dashboards compartidos con su correo.
-    const visible = await visibleDashboardIds(actorOf(auth.user));
-    if (visible && visible.length === 0) return NextResponse.json({ dashboards: [] });
+    const actor = actorOf(auth.user);
+    const canCreate = (await workspaceIdsFor(actor, 'editor')).length > 0;
+    const visible = await visibleDashboardIds(actor);
+    if (visible && visible.length === 0) return NextResponse.json({ dashboards: [], canCreate });
 
     const dashboards = await db.query.biDashboards.findMany({
       where: visible ? inArray(biDashboards.id, visible) : undefined,
@@ -30,7 +33,7 @@ export async function GET(req: NextRequest) {
       tabs: tabs.filter((t) => t.dashboardId === d.id),
     }));
 
-    return NextResponse.json({ dashboards: dashboardsWithTabs });
+    return NextResponse.json({ dashboards: dashboardsWithTabs, canCreate });
   } catch (err: any) {
     return NextResponse.json(
       { error: 'GET_DASHBOARDS_ERROR', message: err.message },
@@ -42,24 +45,17 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   const auth = await requireAuth(req);
   if (!auth.authenticated) return auth.response;
-  if (!canCreateDashboards(actorOf(auth.user))) {
-    return forbidden('Los invitados no pueden crear dashboards');
-  }
 
   try {
     const body = await req.json();
-    let workspaceId = body.workspaceId;
-
-    if (!workspaceId) {
-      const ws = await db.query.workspaces.findFirst();
-      if (!ws) {
-        return NextResponse.json(
-          { error: 'NO_WORKSPACE', message: 'No hay workspace configurado' },
-          { status: 400 }
-        );
-      }
-      workspaceId = ws.id;
-    }
+    const actor = actorOf(auth.user);
+    if (actor.role === 'shared') return forbidden('Los invitados no pueden crear dashboards');
+    const folder = body.folderId ? await findFolder(actor, body.folderId) : null;
+    if (body.folderId && !folder) return foreignContainer();
+    const target = await creationWorkspace(actor, body.workspaceId, folder?.workspaceId);
+    if (!target.ok) return target.response;
+    const { workspaceId } = target;
+    if (folder && folder.workspaceId !== workspaceId) return foreignContainer();
 
     // Generar código único correlativo (D001, D002...)
     let code = body.code;
@@ -84,7 +80,7 @@ export async function POST(req: NextRequest) {
         autoRefreshInterval: body.autoRefreshInterval || 0,
         layoutJson: body.layoutJson || [],
         tags: body.tags || [],
-        createdById: auth.user.id.startsWith('usr_') ? null : auth.user.id,
+        createdById: auth.user.isApiToken || auth.user.id.startsWith('usr_') ? null : auth.user.id,
       })
       .returning();
 

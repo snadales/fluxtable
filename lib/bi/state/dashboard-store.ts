@@ -11,6 +11,7 @@ export interface CrossFilterItem {
 export interface DashboardState {
   dashboards: any[];
   folders: any[];
+  canCreate: boolean;
   activeDashboard: any | null;
   activeTabId: string | null;
   activeTimeRange: DateRangeConfig;
@@ -40,6 +41,7 @@ let selection = 0;
 export const useDashboardStore = create<DashboardState>((set, get) => ({
   dashboards: [],
   folders: [],
+  canCreate: false,
   activeDashboard: null,
   activeTabId: null,
   activeTimeRange: {
@@ -67,6 +69,7 @@ export const useDashboardStore = create<DashboardState>((set, get) => ({
       set({
         dashboards: dashData.dashboards || [],
         folders: foldData.folders || [],
+        canCreate: dashData.canCreate === true,
         isLoading: false,
       });
 
