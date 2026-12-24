@@ -8,7 +8,7 @@
 set -euo pipefail
 
 BACKUP_DIR="${HOME}/docker/fluxtable/backups"
-KUMA_URL="http://kuma.lan:3001"
+KUMA_URL="http://kuma.lan:3002"
 TS=$(date +"%Y%m%d_%H%M%S")
 mkdir -p "${BACKUP_DIR}" && chmod 700 "${BACKUP_DIR}"
 
