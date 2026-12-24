@@ -6,6 +6,7 @@ import '@fontsource/manrope/700.css';
 import '@fontsource/jetbrains-mono/400.css';
 import '@fontsource/jetbrains-mono/600.css';
 import './globals.css';
+import { EnvBanner } from '@/components/env-banner';
 import { RegisterPwa } from '@/components/pwa/register';
 
 const appName = process.env.NEXT_PUBLIC_APP_NAME || 'FluxTable';
@@ -34,6 +35,7 @@ export default function RootLayout({
     <html lang="es">
       <body className="min-h-screen bg-bg text-ink antialiased">
         <RegisterPwa />
+        <EnvBanner />
         {children}
       </body>
     </html>
