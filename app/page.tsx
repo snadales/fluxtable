@@ -57,6 +57,7 @@ import { Badge } from '@/components/ui/badge';
 import { ProgressBar } from '@/components/ui/progress-bar';
 import { Rating } from '@/components/ui/rating';
 import { formatCurrency, formatDate, formatNumber } from '@/lib/formatters';
+import { isNumericColumn, toCsv } from '@/lib/csv';
 import { authorFields } from '@/lib/actor-label';
 import { RecordAuthors } from '@/components/grid/record-authors';
 
@@ -1178,22 +1179,16 @@ export default function HomePage() {
 
   // 6. Exportar a CSV con BOM compatible con Excel es-CL
   const handleExportCSV = () => {
-    const headers = visibleColumns.map((c) => `"${c.name.replace(/"/g, '""')}"`).join(';');
     const lines = processedRows.map((r) =>
-      visibleColumns
-        .map((c) => {
-          const val = r.data[c.id];
-          if (val === null || val === undefined) return '""';
-          if (c.type === 'select') {
-            const opt = c.options?.options?.find((o: any) => o.id === val);
-            return `"${(opt?.value || val).toString().replace(/"/g, '""')}"`;
-          }
-          return `"${val.toString().replace(/"/g, '""')}"`;
-        })
-        .join(';')
+      visibleColumns.map((c) => {
+        const val = r.data[c.id];
+        if (c.type !== 'select' && (c.type as string) !== 'multiselect') return val;
+        const label = (item: unknown) => c.options?.options?.find((o: any) => o.id === item)?.value ?? item;
+        return Array.isArray(val) ? val.map(label).join(', ') : label(val);
+      })
     );
 
-    const csvContent = '\uFEFF' + [headers, ...lines].join('\r\n');
+    const csvContent = toCsv(visibleColumns.map((c) => c.name), lines, visibleColumns.map((c) => isNumericColumn(c.type)));
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');

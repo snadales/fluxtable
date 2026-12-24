@@ -7,6 +7,7 @@ import {
 
 import type { ColumnDef } from '@/components/grid/data-grid';
 import { formatNumber } from '@/lib/formatters';
+import { toCsv } from '@/lib/csv';
 
 interface Preview {
   revision: string;
@@ -17,14 +18,9 @@ interface Preview {
 }
 
 function downloadFailures(failures: Preview['failures']) {
-  const quote = (value: unknown) => {
-    const text = String(value);
-    const safe = /^\s*[=+@-]/.test(text) ? "'" + text : text;
-    return '"' + safe.replaceAll('"', '""') + '"';
-  };
-  const csv = ['Registro,Valor original', ...failures.map(f => quote(f.id) + ',' + quote(f.value))].join('\r\n');
+  const csv = toCsv(['Registro', 'Valor original'], failures.map(f => [f.id, f.value]));
   const link = document.createElement('a');
-  link.href = URL.createObjectURL(new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8' }));
+  link.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
   link.download = 'valores-incompatibles.csv';
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 1000);

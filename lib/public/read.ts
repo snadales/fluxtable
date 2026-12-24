@@ -2,6 +2,7 @@ import { acquireLink } from './links';
 import { resolveRelations } from './relations';
 import { createHash } from 'node:crypto';
 import { and, asc, eq, inArray, isNull, sql, type SQL } from 'drizzle-orm';
+import { isNumericColumn } from '@/lib/csv';
 import { db, schema } from '@/db';
 import { attachmentOrigin } from './origin';
 import { publicAttachmentUrl, validAttachmentUrl } from '@/lib/storage/attachment-url';
@@ -122,19 +123,10 @@ export async function readView(token: string, q = '', csv = false) {
     ? await db.update(links).set({ csvDownloads: sql`${links.csvDownloads} + 1` }).where(current).returning({ id: links.id })
     : await db.select({ id: links.id }).from(links).where(current);
   if (!valid) return missing;
-  return { status: 200, data: {
+  return { status: 200, numericColumns: visible.map(f => isNumericColumn(f.type)), data: {
     name: view.name, columns: visible.map(f => f.name), rows: rows.map(r => r.cells), truncated,
     allowExport: settings.allowExport, showSearch: settings.showSearch,
   } } as const;
-}
-
-export function asCsv(data: { columns: string[]; rows: Cell[][] }) {
-  function quote(value: Cell) {
-    const text = cellText(value);
-    const prefix = /^[\s\u0000-\u001f]*[=+@\-＝＋＠－]|^[\t\r\n]/u.test(text) ? "'" : '';
-    return '"' + prefix + text.replaceAll('"', '""') + '"';
-  }
-  return '\ufeff' + [data.columns, ...data.rows].map(row => row.map(quote).join(',')).join('\r\n') + '\r\n';
 }
 
 export async function resolveFile(id: string, params: URLSearchParams) {
