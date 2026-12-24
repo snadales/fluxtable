@@ -1571,7 +1571,7 @@ export default function HomePage() {
                 {tbl.tags && tbl.tags.length > 0 && (
                   <div className="flex items-center gap-1 pl-1 hidden sm:flex">
                     {tbl.tags.slice(0, 2).map((t) => (
-                      <span key={t} className="text-[9px] font-mono px-1 py-0.2 rounded bg-slate-200 dark:bg-slate-700 text-slate-500">
+                      <span key={t} className="text-[11px] font-mono px-1 py-0.2 rounded bg-surface-sunken text-ink-2">
                         #{t}
                       </span>
                     ))}
@@ -2325,7 +2325,7 @@ export default function HomePage() {
                   rendered = <span className="font-mono">{formatNumber(val, c.options?.format)}</span>;
                 } else if (c.type === 'currency') {
                   const { formattedText } = formatCurrency(val, c.options);
-                  rendered = <span className="font-mono font-semibold text-emerald-600 dark:text-emerald-400">{formattedText}</span>;
+                  rendered = <span className="font-mono font-semibold text-ok">{formattedText}</span>;
                 } else if (c.type === 'select') {
                   const opt = c.options?.options?.find((o: any) => o.id === val || o.value === val);
                   rendered = opt ? <Badge label={opt.value} colorId={opt.color} /> : <span>{String(val)}</span>;

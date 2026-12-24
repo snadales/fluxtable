@@ -330,7 +330,7 @@ export const WorkspacesDashboard: React.FC<WorkspacesDashboardProps> = ({
                                 <Folder className="w-3 h-3 text-blue-600" />
                                 <span>01 Indicadores</span>
                               </div>
-                              <span className="text-[9px] font-mono font-bold text-blue-600">
+                              <span className="text-[11px] font-mono font-bold text-blue-600">
                                 {b.subfolders.indicators.length}
                               </span>
                             </div>
@@ -346,7 +346,7 @@ export const WorkspacesDashboard: React.FC<WorkspacesDashboardProps> = ({
                                 <Folder className="w-3 h-3 text-emerald-600" />
                                 <span>02 Gráficos</span>
                               </div>
-                              <span className="text-[9px] font-mono font-bold text-emerald-600">
+                              <span className="text-[11px] font-mono font-bold text-ok">
                                 {b.subfolders.charts.length}
                               </span>
                             </div>
@@ -361,7 +361,7 @@ export const WorkspacesDashboard: React.FC<WorkspacesDashboardProps> = ({
                               <Layers className="w-3 h-3 text-amber-600" />
                               <span>03 Tablas</span>
                             </div>
-                            <span className="text-[9px] font-mono font-bold text-amber-600">
+                            <span className="text-[11px] font-mono font-bold text-warn">
                               {b.subfolders?.tables?.length || b.tablesCount || 0}
                             </span>
                           </div>
@@ -376,7 +376,7 @@ export const WorkspacesDashboard: React.FC<WorkspacesDashboardProps> = ({
                                 <BarChart3 className="w-3 h-3 text-rose-600" />
                                 <span>05 Dashboards</span>
                               </div>
-                              <span className="text-[9px] font-mono font-bold text-rose-600">
+                              <span className="text-[11px] font-mono font-bold text-rose-600">
                                 {b.subfolders.dashboards.length}
                               </span>
                             </div>

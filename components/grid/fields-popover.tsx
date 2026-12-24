@@ -69,7 +69,7 @@ export const FieldsPopover: React.FC<FieldsPopoverProps> = ({
                   )}
                   <span className="font-medium">{col.name}</span>
                   {isPrimary && (
-                    <span className="text-[9px] font-mono uppercase px-1 py-0.2 bg-slate-100 dark:bg-slate-800 text-slate-500 rounded">
+                    <span className="text-[11px] font-mono uppercase px-1 py-0.2 bg-surface-sunken text-ink-2 rounded">
                       Clave
                     </span>
                   )}
