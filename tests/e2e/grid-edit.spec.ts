@@ -142,7 +142,7 @@ test('en teléfono, texto inválido en un número muestra el motivo y no guarda'
   await page.setViewportSize({ width: 390, height: 844 });
   await openGrid(page, baseURL!, sent);
   await page.getByRole('button', { name: /PRUEBA-1/ }).click();
-  const field = page.getByRole('spinbutton', { name: 'Cantidad' });
+  const field = page.getByRole('textbox', { name: 'Cantidad' });
   await field.fill('');
   await field.pressSequentially('1e');
   await field.blur();

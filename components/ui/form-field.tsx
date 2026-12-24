@@ -30,7 +30,7 @@ export function FormField({ id, label, required, help, error, group, children }:
   const notes = (
     <>
       {required && <p id={`${id}-req`} className="text-[11px] font-semibold text-ink-2">Obligatorio</p>}
-      {error && <p id={`${id}-error`} className="text-[11px] text-error">{error}</p>}
+      {error && <p id={`${id}-error`} role="alert" className="text-[11px] text-error">{error}</p>}
       {help && <p id={`${id}-help`} className="text-[11px] text-ink-3">{help}</p>}
     </>
   );
