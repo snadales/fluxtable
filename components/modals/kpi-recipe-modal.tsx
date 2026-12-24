@@ -1,8 +1,9 @@
 'use client';
 
 import React from 'react';
+import { Dialog } from '@/components/ui/dialog';
 import { 
-  X, CheckCircle2, AlertTriangle, ArrowUpRight, Database, 
+  CheckCircle2, AlertTriangle, ArrowUpRight, Database, 
   Table as TableIcon, BarChart2, ShieldCheck, Clock, Terminal, 
   TrendingUp, TrendingDown, Layers, Bot, User, RefreshCw
 } from 'lucide-react';
@@ -451,38 +452,15 @@ export const KpiRecipeModal: React.FC<KpiRecipeModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl max-w-2xl w-full overflow-hidden flex flex-col max-h-[90vh] animate-in fade-in zoom-in-95 duration-150">
-        
-        {/* Cabecera del Inspector */}
-        <div className="px-6 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between bg-slate-50/50 dark:bg-slate-900">
-          <div className="flex items-center gap-3">
-            <span className="px-2 py-1 rounded-md bg-blue-100 dark:bg-blue-950/70 text-[#1D5BD8] dark:text-blue-400 font-mono font-bold text-xs border border-blue-200 dark:border-blue-800 shadow-xs">
-              {recipe.code}
-            </span>
-            <div>
-              <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                <span>{recipe.name}</span>
-                <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800 font-semibold">
-                  {recipe.statusLabel || 'Óptimo'}
-                </span>
-              </h2>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                {recipe.subtitle}
-              </p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
+    <Dialog
+      onClose={onClose}
+      title={recipe.name}
+      description=<>{recipe.code} · {recipe.statusLabel || 'Óptimo'} · {recipe.subtitle}</>
+      className="w-[min(42rem,calc(100vw-2rem))] dark:bg-slate-900 dark:text-slate-100 dark:border-slate-800"
+    >
 
         {/* Cuerpo del Inspector de Receta */}
-        <div className="p-6 overflow-y-auto space-y-5 text-xs">
+        <div className="p-6 min-h-0 overflow-y-auto space-y-5 text-xs">
           
           {/* Banner de Valor en Vivo */}
           <div className="p-4 rounded-xl bg-gradient-to-r from-blue-50/70 via-indigo-50/40 to-slate-50 dark:from-slate-800/60 dark:to-slate-800/30 border border-blue-100 dark:border-slate-700 flex items-center justify-between">
@@ -565,7 +543,7 @@ export const KpiRecipeModal: React.FC<KpiRecipeModalProps> = ({
               </button>
             </div>
 
-            <div className="p-3.5 bg-slate-950 text-slate-200 rounded-xl font-mono text-[11px] leading-relaxed border border-slate-800 overflow-x-auto shadow-inner">
+            <div tabIndex={0} role="region" aria-label="Fórmula SQL" className="p-3.5 bg-slate-950 text-slate-200 rounded-xl font-mono text-[11px] leading-relaxed border border-slate-800 overflow-x-auto shadow-inner">
               <pre className="text-emerald-400 whitespace-pre">{recipe.sqlFormula}</pre>
             </div>
 
@@ -661,7 +639,6 @@ export const KpiRecipeModal: React.FC<KpiRecipeModalProps> = ({
           </button>
         </div>
 
-      </div>
-    </div>
+    </Dialog>
   );
 };

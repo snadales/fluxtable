@@ -1,8 +1,9 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import { Dialog } from '@/components/ui/dialog';
 import { 
-  MessageSquare, X, Send, CheckCircle2, Clock, Trash2, User, 
+  MessageSquare, Send, CheckCircle2, Clock, Trash2, User, 
   Bot, Sparkles, Filter, Check, AlertCircle 
 } from 'lucide-react';
 
@@ -134,29 +135,15 @@ export const CommentsDrawer: React.FC<CommentsDrawerProps> = ({
   });
 
   return (
-    <div className="fixed inset-y-0 right-0 w-96 bg-surface border-l border-line shadow-2xl z-50 flex flex-col select-none">
-      {/* Header */}
-      <div className="h-14 border-b border-line px-4 flex items-center justify-between shrink-0 bg-surface">
-        <div className="flex items-center gap-2 min-w-0">
-          <MessageSquare className="w-4 h-4 text-accent shrink-0" />
-          <div className="truncate">
-            <h3 className="font-bold text-xs text-ink truncate">
-              Comentarios · {targetTitle}
-            </h3>
-            <span className="text-[10px] text-ink-3 uppercase tracking-wider">
-              {targetType} ({comments.length})
-            </span>
-          </div>
-        </div>
-
-        <button
-          type="button"
-          onClick={onClose}
-          className="p-1 rounded-lg text-ink-3 hover:text-ink hover:bg-surface-sunken transition-colors"
-        >
-          <X className="w-4 h-4" />
-        </button>
-      </div>
+    <Dialog
+      onClose={onClose}
+      title={`Comentarios · ${targetTitle}`}
+      description={`${targetType} (${comments.length})`}
+      icon={<MessageSquare className="w-4 h-4 text-accent" />}
+      className="w-[min(24rem,100vw)] bg-surface text-ink border-line"
+      variant="lateral"
+      dirty={!!newCommentText.trim()}
+    >
 
       {/* Filtro: Todos / Pendientes / Resueltos */}
       <div className="px-4 py-2 border-b border-line bg-surface-sunken/40 flex items-center justify-between text-xs">
@@ -193,7 +180,7 @@ export const CommentsDrawer: React.FC<CommentsDrawerProps> = ({
       </div>
 
       {/* Stream de Comentarios */}
-      <div className="flex-1 overflow-y-auto p-4 space-y-3">
+      <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-3">
         {isLoading ? (
           <div className="text-center py-12 text-ink-3 text-xs">
             Cargando discusión...
@@ -317,6 +304,6 @@ export const CommentsDrawer: React.FC<CommentsDrawerProps> = ({
           </button>
         </div>
       </form>
-    </div>
+    </Dialog>
   );
 };

@@ -1,7 +1,8 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { X, History, Plus, Trash2, RotateCcw, CheckCircle2, RefreshCw, AlertTriangle } from 'lucide-react';
+import { Dialog } from '@/components/ui/dialog';
+import { History, Plus, Trash2, RotateCcw, CheckCircle2, RefreshCw, AlertTriangle } from 'lucide-react';
 
 interface SnapshotItem {
   id: string;
@@ -117,30 +118,13 @@ export const TableSnapshotsModal: React.FC<TableSnapshotsModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-      <div className="flex flex-col w-full max-w-xl bg-white dark:bg-slate-900 rounded-xl shadow-2xl overflow-hidden border border-slate-200 dark:border-slate-800 animate-in fade-in zoom-in-95 duration-150">
-        {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 dark:border-slate-800">
-          <div className="flex items-center gap-3">
-            <div className="p-2 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400">
-              <History className="w-5 h-5" />
-            </div>
-            <div>
-              <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
-                Snapshots y Respaldos
-              </h2>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                Copias puntuales del estado de la tabla <span className="font-medium text-slate-700 dark:text-slate-300">{tableName}</span>
-              </p>
-            </div>
-          </div>
-          <button
-            onClick={onClose}
-            className="p-1 rounded-md text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-          >
-            <X className="w-5 h-5" />
-          </button>
-        </div>
+    <Dialog
+      onClose={onClose}
+      title="Snapshots y Respaldos"
+      description=<>Copias puntuales del estado de la tabla <span className="font-medium">{tableName}</span></>
+      icon={<History className="w-5 h-5 text-emerald-600" />}
+      className="w-[min(36rem,calc(100vw-2rem))] dark:bg-slate-900 dark:text-slate-100 dark:border-slate-800"
+    >
 
         {/* Notificación de feedback */}
         {message && (
@@ -155,7 +139,7 @@ export const TableSnapshotsModal: React.FC<TableSnapshotsModalProps> = ({
         )}
 
         {/* Contenido */}
-        <div className="p-6 overflow-y-auto max-h-[60vh] space-y-5">
+        <div className="p-6 flex-1 min-h-0 overflow-y-auto space-y-5">
           {/* Formulario nuevo snapshot */}
           <form onSubmit={handleCreate} className="flex gap-2">
             <input
@@ -168,7 +152,7 @@ export const TableSnapshotsModal: React.FC<TableSnapshotsModalProps> = ({
             <button
               type="submit"
               disabled={creating}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 rounded-lg shadow-sm transition-colors"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 rounded-lg shadow-sm transition-colors"
             >
               {creating ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Plus className="w-3.5 h-3.5" />}
               <span>Crear Snapshot</span>
@@ -251,7 +235,6 @@ export const TableSnapshotsModal: React.FC<TableSnapshotsModalProps> = ({
             Cerrar
           </button>
         </div>
-      </div>
-    </div>
+    </Dialog>
   );
 };

@@ -1,7 +1,8 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { X, Webhook, Plus, Trash2, Send, CheckCircle2, AlertCircle, RefreshCw } from 'lucide-react';
+import { Dialog } from '@/components/ui/dialog';
+import { Webhook, Plus, Trash2, Send, CheckCircle2, AlertCircle, RefreshCw } from 'lucide-react';
 
 interface WebhookItem {
   id: string;
@@ -142,33 +143,16 @@ export const TableWebhooksModal: React.FC<TableWebhooksModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-      <div className="flex flex-col w-full max-w-2xl bg-white dark:bg-slate-900 rounded-xl shadow-2xl overflow-hidden border border-slate-200 dark:border-slate-800 animate-in fade-in zoom-in-95 duration-150">
-        {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 dark:border-slate-800">
-          <div className="flex items-center gap-3">
-            <div className="p-2 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400">
-              <Webhook className="w-5 h-5" />
-            </div>
-            <div>
-              <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
-                Webhooks Salientes
-              </h2>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                Notifica eventos en tiempo real a n8n para la tabla <span className="font-medium text-slate-700 dark:text-slate-300">{tableName}</span>
-              </p>
-            </div>
-          </div>
-          <button
-            onClick={onClose}
-            className="p-1 rounded-md text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-          >
-            <X className="w-5 h-5" />
-          </button>
-        </div>
+    <Dialog
+      onClose={onClose}
+      title="Webhooks Salientes"
+      description=<>Notifica eventos en tiempo real a n8n para la tabla <span className="font-medium">{tableName}</span></>
+      icon={<Webhook className="w-5 h-5 text-indigo-600" />}
+      className="w-[min(42rem,calc(100vw-2rem))] dark:bg-slate-900 dark:text-slate-100 dark:border-slate-800"
+    >
 
         {/* Content */}
-        <div className="p-6 overflow-y-auto max-h-[60vh] space-y-5">
+        <div className="p-6 flex-1 min-h-0 overflow-y-auto space-y-5">
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">
               Webhooks Configurados ({webhooks.length})
@@ -367,7 +351,6 @@ export const TableWebhooksModal: React.FC<TableWebhooksModalProps> = ({
             Cerrar
           </button>
         </div>
-      </div>
-    </div>
+    </Dialog>
   );
 };

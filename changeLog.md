@@ -2,6 +2,13 @@
 
 ---
 
+## [2026-12-24] Paneles y modales accesibles (snadales/fluxtable#91)
+
+- Auditoría, comentarios, papelera, miembros, respaldos, webhooks, semáforo, tokens, ajustes de la base, ficha de indicador, nuevo dashboard, carpeta y módulo usan el diálogo común: foco atrapado, Escape, retorno del foco y aviso si hay cambios sin guardar.
+- Se nombran los selectores y botones de etiqueta de esos paneles, y la fórmula SQL se puede desplazar con teclado.
+
+---
+
 ## [2026-12-24] Teléfono en horizontal (snadales/fluxtable#97)
 
 - Con 500 px de alto o menos (y menos de 1024 de ancho): se oculta la barra de pestañas, el selector de tabla comparte fila con las vistas, la navegación inferior muestra solo iconos y la grilla mantiene a la vista los nombres de columna.
