@@ -2,6 +2,7 @@
 
 import { useRef, useState } from 'react';
 import type { ColumnDef, RowData } from './data-grid';
+import { FormField } from '@/components/ui/form-field';
 import { RECORD_ONLY_TYPES, formControlName, readFormValues } from '@/lib/form-values';
 
 const HELP_TEXTS: Record<string, string> = {
@@ -14,9 +15,19 @@ const HELP_TEXTS: Record<string, string> = {
   'Fecha Estimada Arribo': 'Fecha tentativa de descarga en puerto de destino.',
 };
 
-const STYLE = 'w-full min-h-11 px-3 py-2 rounded-xl border border-line bg-surface-sunken text-base md:text-xs text-ink outline-none focus:ring-2 focus:ring-accent aria-[invalid=true]:border-danger';
+const STYLE = 'w-full min-h-11 px-3 py-2 rounded-xl border border-line bg-surface-sunken text-base md:text-xs text-ink outline-none focus:ring-2 focus:ring-accent aria-[invalid=true]:border-error';
 
 type Result = { row: RowData } | { error: string; fieldId?: string };
+
+/** Teclado móvil según el tipo del campo. */
+function keyboard(type: string, format?: string) {
+  if (['number', 'currency', 'progress'].includes(type) || format === 'percent') return 'decimal' as const;
+  if (type === 'email' || format === 'email') return 'email' as const;
+  if (type === 'url' || format === 'url') return 'url' as const;
+  return undefined;
+}
+
+const focusField = (form: HTMLFormElement, name: string) => form.querySelector<HTMLElement>(`[name="${name}"]`)?.focus();
 
 export function RecordForm({ columns, canEdit, create, view }: {
   columns: ColumnDef[];
@@ -38,7 +49,11 @@ export function RecordForm({ columns, canEdit, create, view }: {
     setErrors(invalid);
     setCreated(undefined);
     setMessage('');
-    if (Object.keys(invalid).length) return setMessage('Revisa los campos marcados.');
+    const first = columns.find((c) => invalid[c.id]);
+    if (first) {
+      focusField(form, formControlName(first));
+      return setMessage('Revisa los campos marcados.');
+    }
 
     busy.current = true;
     setSending(true);
@@ -52,7 +67,10 @@ export function RecordForm({ columns, canEdit, create, view }: {
       return;
     }
     const column = columns.find((c) => c.fieldId && c.fieldId === result.fieldId);
-    if (column) setErrors({ [column.id]: result.error });
+    if (column) {
+      setErrors({ [column.id]: result.error });
+      focusField(form, formControlName(column));
+    }
     setMessage(`${result.error} Lo que escribiste sigue en el formulario.`);
   };
 
@@ -60,43 +78,71 @@ export function RecordForm({ columns, canEdit, create, view }: {
     <form onSubmit={submit} noValidate className="space-y-4 text-xs">
       {columns.map((col) => {
         const name = formControlName(col);
-        const error = errors[col.id];
-        const control = { id: `form-${name}`, name, 'aria-invalid': Boolean(error), 'aria-describedby': `help-${name}` };
         const type = col.type as string;
         const options: { id?: string; value: string }[] = col.options?.options ?? [];
 
-        return (
-          <div key={col.id} className="space-y-1">
-            <label htmlFor={control.id} className="block font-semibold text-ink">{col.name}</label>
+        if (RECORD_ONLY_TYPES.includes(type)) {
+          return (
+            <div key={col.id} className="space-y-1">
+              <p className="font-semibold text-ink">{col.name}</p>
+              <p className="text-ink-2">Se completa en el registro</p>
+            </div>
+          );
+        }
 
-            {RECORD_ONLY_TYPES.includes(type) ? (
-              <p id={control.id} className="text-ink-2">Se completa en el registro</p>
-            ) : type === 'boolean' ? (
-              <input {...control} type="checkbox" className="h-11 w-11" />
-            ) : type === 'select' || type === 'multiselect' ? (
-              <select {...control} multiple={type === 'multiselect'} className={STYLE}>
-                {type === 'select' && <option value="">Sin asignar</option>}
+        const group = type === 'multiselect' || type === 'rating';
+
+        return (
+          <FormField
+            key={col.id}
+            id={`campo-${name}`}
+            label={col.name}
+            required={col.required && type !== 'boolean'}
+            error={errors[col.id]}
+            help={HELP_TEXTS[col.name]}
+            group={group}
+          >
+            {(control) => type === 'boolean' ? (
+              <input {...control} name={name} type="checkbox" className="h-11 w-11" />
+            ) : group ? (
+              <div className="flex flex-wrap gap-x-4">
+                {(type === 'rating'
+                  ? [{ value: '', label: 'Sin calificar' }, ...[1, 2, 3, 4, 5].map((n) => ({ value: String(n), label: String(n) }))]
+                  : options.map((o) => ({ value: o.id ?? o.value, label: o.value }))
+                ).map((choice) => (
+                  <label key={choice.value} className="flex min-h-11 min-w-11 items-center gap-1.5 text-ink">
+                    <input
+                      type={type === 'rating' ? 'radio' : 'checkbox'}
+                      name={name}
+                      value={choice.value}
+                      defaultChecked={type === 'rating' && choice.value === ''}
+                      aria-invalid={control['aria-invalid']}
+                      className="h-5 w-5"
+                    />
+                    {choice.label}
+                  </label>
+                ))}
+              </div>
+            ) : type === 'select' ? (
+              <select {...control} name={name} className={STYLE}>
+                <option value="">Sin asignar</option>
                 {options.map((o) => <option key={o.id ?? o.value} value={o.id ?? o.value}>{o.value}</option>)}
               </select>
             ) : (
               <input
                 {...control}
+                name={name}
                 type={type === 'date' ? 'date' : 'text'}
-                inputMode={['number', 'currency', 'progress', 'rating'].includes(type) ? 'decimal' : undefined}
-                placeholder={type === 'rating' ? '1 a 5' : undefined}
+                inputMode={keyboard(type, col.options?.format)}
+                autoCapitalize={['email', 'url'].includes(keyboard(type, col.options?.format) ?? '') ? 'none' : undefined}
                 className={STYLE}
               />
             )}
-
-            {error && <p className="text-[11px] text-danger">{error}</p>}
-            <p id={`help-${name}`} className="text-[11px] text-ink-3">
-              {HELP_TEXTS[col.name] ?? `Ingrese el valor para el campo ${col.name}.`}
-            </p>
-          </div>
+          </FormField>
         );
       })}
 
-      {message && <p role="alert" className="text-danger">{message}</p>}
+      {message && <p role="alert" className="text-error">{message}</p>}
       {created && (
         <p role="status" className="text-ink">
           Registro creado.{' '}

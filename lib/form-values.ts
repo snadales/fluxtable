@@ -4,10 +4,13 @@ export type FormColumn = {
   fieldId?: string;
   type: string;
   options?: Record<string, any>;
+  required?: boolean;
 };
 
 /** Tipos que no se capturan al crear: se calculan o se completan en el registro. */
 export const RECORD_ONLY_TYPES = ['formula', 'attachment', 'relation', 'lookup', 'rollup'];
+
+const REQUIRED_MESSAGE = 'Este campo es obligatorio.';
 
 export const formControlName = (column: FormColumn) => column.fieldId ?? column.id;
 
@@ -34,12 +37,17 @@ export function readFormValues(columns: FormColumn[], form: FormData) {
     if (column.type === 'multiselect') {
       const chosen = form.getAll(name).filter((v): v is string => typeof v === 'string' && v !== '');
       if (chosen.length) values[column.id] = chosen;
+      else if (column.required) errors[column.id] = REQUIRED_MESSAGE;
       continue;
     }
 
     const entry = form.get(name);
     const raw = typeof entry === 'string' ? entry : '';
-    if (raw.trim() === '') continue;
+    if (raw.trim() === '') {
+      // Una casilla sin marcar es un valor válido (falso), no un campo pendiente.
+      if (column.required && column.type !== 'boolean') errors[column.id] = REQUIRED_MESSAGE;
+      continue;
+    }
 
     if (column.type === 'boolean') {
       values[column.id] = true;
