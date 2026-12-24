@@ -1,7 +1,8 @@
 'use client';
 
 import React, { useState } from 'react';
-import { X, LayoutDashboard, Folder, Plus } from 'lucide-react';
+import { Dialog } from '@/components/ui/dialog';
+import { LayoutDashboard, Folder, Plus } from 'lucide-react';
 import { useDashboardStore } from '@/lib/bi/state/dashboard-store';
 
 interface NewBiDashboardModalProps {
@@ -58,23 +59,15 @@ export function NewBiDashboardModal({ isOpen, onClose }: NewBiDashboardModalProp
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs p-4 animate-in fade-in duration-100">
-      <div className="bg-white rounded-2xl shadow-2xl border border-slate-100 w-full max-w-md overflow-hidden animate-in zoom-in-95 duration-150">
-        <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/50">
-          <div className="flex items-center gap-2">
-            <LayoutDashboard className="w-4 h-4 text-blue-600" />
-            <h2 className="text-sm font-bold text-slate-900">Nuevo Dashboard</h2>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="text-slate-400 hover:text-slate-600 p-1 rounded-md"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
+    <Dialog
+      onClose={onClose}
+      title="Nuevo Dashboard"
+      icon={<LayoutDashboard className="w-4 h-4 text-blue-600" />}
+      className="w-[min(28rem,calc(100vw-2rem))]"
+      dirty={!!name.trim()}
+    >
 
-        <form onSubmit={handleSubmit} className="p-5 space-y-4">
+        <form onSubmit={handleSubmit} className="p-5 space-y-4 min-h-0 overflow-y-auto">
           {error && (
             <div className="p-3 text-xs bg-red-50 text-red-700 rounded-lg border border-red-200">
               {error}
@@ -159,7 +152,6 @@ export function NewBiDashboardModal({ isOpen, onClose }: NewBiDashboardModalProp
             </button>
           </div>
         </form>
-      </div>
-    </div>
+    </Dialog>
   );
 }

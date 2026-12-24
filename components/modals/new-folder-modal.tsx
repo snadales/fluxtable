@@ -1,7 +1,8 @@
 'use client';
 
-import React, { useState } from 'react';
-import { X, FolderPlus, Folder, Check, Sparkles, Layers } from 'lucide-react';
+import React, { useRef, useState } from 'react';
+import { Dialog } from '@/components/ui/dialog';
+import { FolderPlus, Folder, Check, Sparkles, Layers } from 'lucide-react';
 
 interface NewFolderModalProps {
   isOpen: boolean;
@@ -37,6 +38,7 @@ export function NewFolderModal({
   baseName,
   onCreated,
 }: NewFolderModalProps) {
+  const nameRef = useRef<HTMLInputElement>(null);
   const [name, setName] = useState('');
   const [code, setCode] = useState('');
   const [emoji, setEmoji] = useState('📁');
@@ -92,34 +94,18 @@ export function NewFolderModal({
     : 'Nueva Carpeta de Negocio';
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs">
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-md shadow-2xl overflow-hidden flex flex-col animate-in fade-in zoom-in-95 duration-150">
-        {/* Header */}
-        <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between bg-slate-50/70 dark:bg-slate-900/50">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-blue-50 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-900 flex items-center justify-center text-xl">
-              {emoji}
-            </div>
-            <div>
-              <h3 className="font-bold text-base text-slate-900 dark:text-white">
-                {parentFolderId ? '+ Nueva Subcarpeta' : '+ Nueva Carpeta'}
-              </h3>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                {contextTitle}
-              </p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-          >
-            <X className="w-5 h-5" />
-          </button>
-        </div>
+    <Dialog
+      onClose={onClose}
+      title={parentFolderId ? 'Nueva Subcarpeta' : 'Nueva Carpeta'}
+      description={contextTitle}
+      icon={<span className="text-xl">{emoji}</span>}
+      className="w-[min(28rem,calc(100vw-2rem))] dark:bg-slate-900 dark:text-slate-100 dark:border-slate-800"
+      dirty={!!name.trim()}
+      initialFocusRef={nameRef}
+    >
 
         {/* Form Body */}
-        <form onSubmit={handleSubmit} className="p-6 space-y-4">
+        <form onSubmit={handleSubmit} className="p-6 space-y-4 min-h-0 overflow-y-auto">
           {error && (
             <div className="p-3 bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-900 rounded-xl text-xs text-red-600 dark:text-red-400 font-medium">
               {error}
@@ -170,7 +156,7 @@ export function NewFolderModal({
               <input
                 type="text"
                 required
-                autoFocus
+                ref={nameRef}
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder="Ej: R014 · Invitaciones Pendientes"
@@ -235,7 +221,6 @@ export function NewFolderModal({
             </button>
           </div>
         </form>
-      </div>
-    </div>
+    </Dialog>
   );
 }

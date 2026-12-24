@@ -41,6 +41,7 @@ import { DocumentTabBar, DocumentTab } from '@/components/navigation/document-ta
 import { CommentsDrawer } from '@/components/comments/comments-drawer';
 import { AuditLogDrawer } from '@/components/audit/audit-log-drawer';
 import { DrawerImageGallery, extractImageUrls, isWebUrl } from '@/components/ui/image-preview';
+import { Dialog } from '@/components/ui/dialog';
 import { KpiRecipeModal } from '@/components/modals/kpi-recipe-modal';
 import { NewModuleModal } from '@/components/modals/new-module-modal';
 import { NewFolderModal } from '@/components/modals/new-folder-modal';
@@ -2417,57 +2418,45 @@ export default function HomePage() {
         <button onClick={() => setIsSidebarOpen(value => !value)} aria-expanded={isSidebarOpen}><MoreHorizontal size={20} />Más</button>
       </nav>
       {/* Modal de Papelera */}
-      {showTrashModal && (
-        <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-2xl w-full max-w-lg overflow-hidden flex flex-col max-h-[80vh]">
-            <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <Trash2 className="w-4 h-4 text-red-500" />
-                <h3 className="font-bold text-sm text-slate-900 dark:text-white">Papelera de Registros</h3>
+      <Dialog
+        open={showTrashModal}
+        onClose={() => setShowTrashModal(false)}
+        title="Papelera de Registros"
+        icon={<Trash2 className="w-4 h-4 text-red-500" />}
+        className="dark:bg-slate-900 dark:text-slate-100 dark:border-slate-800"
+      >
+          <div className="p-5 min-h-0 overflow-y-auto space-y-3 flex-1 text-xs">
+            {trashItems.length === 0 ? (
+              <div className="text-center py-8 text-slate-400 font-mono">
+                No hay registros eliminados en la papelera.
               </div>
-              <button
-                type="button"
-                onClick={() => setShowTrashModal(false)}
-                className="p-1 rounded-md text-slate-400 hover:text-slate-600"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="p-5 overflow-y-auto space-y-3 flex-1 text-xs">
-              {trashItems.length === 0 ? (
-                <div className="text-center py-8 text-slate-400 font-mono">
-                  No hay registros eliminados en la papelera.
-                </div>
-              ) : (
-                trashItems.map((item) => (
-                  <div
-                    key={item.id}
-                    className="p-3 border border-slate-200 dark:border-slate-800 rounded-lg flex items-center justify-between bg-slate-50 dark:bg-slate-800/50"
-                  >
-                    <div>
-                      <div className="font-mono font-semibold text-slate-800 dark:text-white">
-                        {item.id}
-                      </div>
-                      <div className="text-[10px] text-slate-400 mt-0.5">
-                        Eliminado: {new Date(item.deletedAt).toLocaleString('es-CL')}
-                      </div>
+            ) : (
+              trashItems.map((item) => (
+                <div
+                  key={item.id}
+                  className="p-3 border border-slate-200 dark:border-slate-800 rounded-lg flex items-center justify-between bg-slate-50 dark:bg-slate-800/50"
+                >
+                  <div>
+                    <div className="font-mono font-semibold text-slate-800 dark:text-white">
+                      {item.id}
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => handleRestoreRow(item.id)}
-                      className="flex items-center gap-1.5 px-3 py-1 bg-blue-600 hover:bg-blue-700 text-white rounded-md text-xs font-semibold shadow-sm transition-colors"
-                    >
-                      <RotateCcw className="w-3 h-3" />
-                      <span>Restaurar</span>
-                    </button>
+                    <div className="text-[10px] text-slate-400 mt-0.5">
+                      Eliminado: {new Date(item.deletedAt).toLocaleString('es-CL')}
+                    </div>
                   </div>
-                ))
-              )}
-            </div>
+                  <button
+                    type="button"
+                    onClick={() => handleRestoreRow(item.id)}
+                    className="flex items-center gap-1.5 px-3 py-1 bg-blue-600 hover:bg-blue-700 text-white rounded-md text-xs font-semibold shadow-sm transition-colors"
+                  >
+                    <RotateCcw className="w-3 h-3" />
+                    <span>Restaurar</span>
+                  </button>
+                </div>
+              ))
+            )}
           </div>
-        </div>
-      )}
+      </Dialog>
       {/* Modal de Suscripción iCal */}
       {showIcalModal && (
         <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">

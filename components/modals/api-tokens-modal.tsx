@@ -1,7 +1,8 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { Key, Plus, Trash2, Copy, Check, X, ShieldCheck, Bot, Terminal, User } from 'lucide-react';
+import { Dialog } from '@/components/ui/dialog';
+import { Key, Plus, Trash2, Copy, Check, ShieldCheck, Bot, Terminal, User } from 'lucide-react';
 
 interface ApiTokensModalProps {
   isOpen: boolean;
@@ -105,29 +106,13 @@ export const ApiTokensModal: React.FC<ApiTokensModalProps> = ({ isOpen, onClose 
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl w-full max-w-lg overflow-hidden flex flex-col max-h-[85vh]">
-        {/* Header */}
-        <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between bg-slate-50/50 dark:bg-slate-800/40">
-          <div className="flex items-center gap-2.5">
-            <Key className="w-5 h-5 text-amber-500" />
-            <div>
-              <h3 className="font-bold text-sm text-slate-900 dark:text-white">
-                Tokens de Base de Datos (API)
-              </h3>
-              <p className="text-[11px] text-slate-500">
-                Compatible 100% con scripts de Python, n8n y Odoo (Authorization: Token ...)
-              </p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-1 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
+    <Dialog
+      onClose={onClose}
+      title="Tokens de Base de Datos (API)"
+      description="Compatible 100% con scripts de Python, n8n y Odoo (Authorization: Token ...)"
+      icon={<Key className="w-5 h-5 text-amber-500" />}
+      className="max-h-[85dvh] dark:bg-slate-900 dark:text-slate-100 dark:border-slate-800"
+    >
 
         <div className="p-6 space-y-5 overflow-y-auto flex-1 text-xs">
           {/* Banner de Token recién generado */}
@@ -175,6 +160,7 @@ export const ApiTokensModal: React.FC<ApiTokensModalProps> = ({ isOpen, onClose 
                 className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-white text-xs focus:outline-none focus:ring-2 focus:ring-blue-500"
               />
               <select
+                aria-label="Cliente del agente"
                 value={agentClient}
                 onChange={(e) => setAgentClient(e.target.value as any)}
                 className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-white text-xs focus:outline-none focus:ring-2 focus:ring-blue-500"
@@ -236,7 +222,6 @@ export const ApiTokensModal: React.FC<ApiTokensModalProps> = ({ isOpen, onClose 
             )}
           </div>
         </div>
-      </div>
-    </div>
+    </Dialog>
   );
 };

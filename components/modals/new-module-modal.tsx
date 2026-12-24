@@ -1,7 +1,8 @@
 'use client';
 
-import React, { useState } from 'react';
-import { X, FolderPlus, Layers, Palette, Folder, Check, Sparkles } from 'lucide-react';
+import React, { useRef, useState } from 'react';
+import { Dialog } from '@/components/ui/dialog';
+import { FolderPlus, Layers, Palette, Folder, Check, Sparkles } from 'lucide-react';
 
 interface NewModuleModalProps {
   isOpen: boolean;
@@ -40,6 +41,7 @@ export function NewModuleModal({
   existingCategories = [],
   onCreated,
 }: NewModuleModalProps) {
+  const nameRef = useRef<HTMLInputElement>(null);
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [category, setCategory] = useState('Operaciones');
@@ -96,34 +98,18 @@ export function NewModuleModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs">
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden flex flex-col animate-in fade-in zoom-in-95 duration-150">
-        {/* Header */}
-        <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between bg-slate-50/70 dark:bg-slate-900/50">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-blue-50 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-900 flex items-center justify-center text-[#1D5BD8]">
-              <FolderPlus className="w-5 h-5" />
-            </div>
-            <div>
-              <h3 className="font-bold text-base text-slate-900 dark:text-white">
-                Nueva Carpeta / Módulo de Negocio
-              </h3>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                Workspace: <span className="font-semibold text-slate-700 dark:text-slate-200">{workspaceName}</span>
-              </p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-          >
-            <X className="w-5 h-5" />
-          </button>
-        </div>
+    <Dialog
+      onClose={onClose}
+      title="Nueva Carpeta / Módulo de Negocio"
+      description=<>Workspace: <span className="font-semibold">{workspaceName}</span></>
+      icon={<FolderPlus className="w-5 h-5 text-[#1D5BD8]" />}
+      className="dark:bg-slate-900 dark:text-slate-100 dark:border-slate-800"
+      dirty={!!name.trim()}
+      initialFocusRef={nameRef}
+    >
 
         {/* Form Body */}
-        <form onSubmit={handleSubmit} className="p-6 space-y-4 overflow-y-auto max-h-[75vh]">
+        <form onSubmit={handleSubmit} className="p-6 space-y-4 min-h-0 overflow-y-auto">
           {error && (
             <div className="p-3 bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-900 rounded-xl text-xs text-red-600 dark:text-red-400 font-medium">
               {error}
@@ -138,7 +124,7 @@ export function NewModuleModal({
             <input
               type="text"
               required
-              autoFocus
+              ref={nameRef}
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="Ej: Marketing · Campañas Digitales"
@@ -154,6 +140,7 @@ export function NewModuleModal({
             {!isCustomCategory ? (
               <div className="flex gap-2">
                 <select
+                  aria-label="Área de negocio"
                   value={category}
                   onChange={(e) => {
                     if (e.target.value === '__custom__') {
@@ -266,7 +253,6 @@ export function NewModuleModal({
             </button>
           </div>
         </form>
-      </div>
-    </div>
+    </Dialog>
   );
 }
