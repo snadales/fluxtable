@@ -8,7 +8,7 @@
 set -euo pipefail
 
 BACKUP_DIR="${HOME}/docker/fluxtable/backups"
-KUMA_URL="http://kuma.lan:3001"
+KUMA_URL="http://kuma.lan:3002"
 TS=$(date +"%Y%m%d_%H%M%S")
 mkdir -p "${BACKUP_DIR}" && chmod 700 "${BACKUP_DIR}"
 
@@ -85,17 +85,44 @@ mv "${f}.tmp" "${f}" && chmod 600 "${f}"
 SIZE=$(du -h "${f}" | cut -f1)
 echo "[$(date +'%F %T')] Respaldo completado y verificado: ${f} (${SIZE})"
 
-# Rotación local: 14 días
-find "${BACKUP_DIR}" -name 'fluxtable_pg_*.dump' -mtime +14 -delete || true
-
-# Copia opcional al NAS si el punto de montaje existe
-NAS_DIR="/mnt/backups/zbook-dumps/fluxtable"
-if [ -d "/mnt/backups" ]; then
-  mkdir -p "${NAS_DIR}"
-  cp "${f}" "${NAS_DIR}/"
-  find "${NAS_DIR}" -name 'fluxtable_pg_*.dump' -mtime +14 -delete || true
-  echo "[$(date +'%F %T')] Respaldo sincronizado al NAS con rotación (14d)."
+# Adjuntos: viven fuera de la base (data/uploads), se empaquetan junto a cada dump
+UPLOADS_DIR="${HOME}/docker/fluxtable/data/uploads"
+u="${BACKUP_DIR}/fluxtable_uploads_${TS}.tar.gz"
+if ! tar -C "${UPLOADS_DIR}" -czf "${u}.tmp" . || ! tar -tzf "${u}.tmp" >/dev/null; then
+  rm -f "${u}.tmp"
+  notify_failure "adjuntos-no-empaquetados"
+  exit 1
 fi
+mv "${u}.tmp" "${u}" && chmod 600 "${u}"
+echo "[$(date +'%F %T')] Adjuntos empaquetados: ${u} ($(tar -tzf "${u}" | grep -vc '/$') archivos)"
+
+# Rotación local: 14 días
+find "${BACKUP_DIR}" \( -name 'fluxtable_pg_*.dump' -o -name 'fluxtable_uploads_*.tar.gz' \) -mtime +14 -delete || true
+
+# Copia al NAS: obligatoria y comparada byte a byte, con reintentos (el automontaje CIFS falla a veces al primer acceso)
+NAS_ROOT="/mnt/backups"
+NAS_DIR="${NAS_ROOT}/zbook-dumps/fluxtable"
+copiar_al_nas() {
+  ls "${NAS_ROOT}/" >/dev/null 2>&1 || return 1
+  findmnt -t cifs -M "${NAS_ROOT}" >/dev/null || return 1
+  [ -d "${NAS_DIR}" ] || mkdir -p "${NAS_DIR}" || [ -d "${NAS_DIR}" ] || return 1
+  local src
+  for src in "${f}" "${u}"; do
+    cp "${src}" "${NAS_DIR}/" && cmp -s "${src}" "${NAS_DIR}/$(basename "${src}")" || return 1
+  done
+}
+nas_ok=0
+for intento in 1 2 3; do
+  if copiar_al_nas; then nas_ok=1; break; fi
+  echo "[$(date +'%F %T')] Copia al NAS falló (intento ${intento}/3)." >&2
+  sleep 20
+done
+if [ "${nas_ok}" -ne 1 ]; then
+  notify_failure "sin-copia-en-nas"
+  exit 1
+fi
+find "${NAS_DIR}" \( -name 'fluxtable_pg_*.dump' -o -name 'fluxtable_uploads_*.tar.gz' \) -mtime +14 -delete || true
+echo "[$(date +'%F %T')] Dump y adjuntos copiados al NAS y comparados (rotación 14d)."
 
 # Notificación exitosa a Kuma
 if [ -n "${PUSH_TOKEN}" ]; then
