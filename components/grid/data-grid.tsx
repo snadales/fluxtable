@@ -6,6 +6,7 @@ import { Rating } from '@/components/ui/rating';
 import { CellImageThumbs, extractImageUrls, isWebUrl } from '@/components/ui/image-preview';
 import { ProgressBar } from '@/components/ui/progress-bar';
 import { formatCurrency, formatDate, formatNumber } from '@/lib/formatters';
+import { validateRecord } from '@/lib/record-validation';
 import { 
   ChevronDown, ChevronRight, Plus, Hash, Type, DollarSign, Calendar, Star, 
   BarChart2, CheckSquare, Filter, ArrowUp, ArrowDown, EyeOff, Edit3, Copy, 
@@ -86,6 +87,7 @@ export const DataGrid: React.FC<DataGridProps> = ({
   });
   const [editingCell, setEditingCell] = useState<{ rowIdx: number; colIdx: number } | null>(null);
   const [editValue, setEditValue] = useState<any>('');
+  const [editError, setEditError] = useState<string | null>(null);
   const gridRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   // Táctil: el primer toque selecciona la celda y el segundo la edita.
@@ -154,11 +156,11 @@ export const DataGrid: React.FC<DataGridProps> = ({
       if (target.tagName === 'SELECT' && e.key !== 'Escape') return;
       if (e.key === 'Enter') {
         e.preventDefault();
-        commitEdit();
-        focusCell(Math.min(rowIdx + 1, rows.length - 1), colIdx);
+        if (commitEdit()) focusCell(Math.min(rowIdx + 1, rows.length - 1), colIdx);
       } else if (e.key === 'Escape') {
         e.preventDefault();
         setEditingCell(null);
+        setEditError(null);
         focusCell(rowIdx, colIdx);
       }
       return;
@@ -219,38 +221,46 @@ export const DataGrid: React.FC<DataGridProps> = ({
     // Un doble clic dentro del editor no debe reponer el valor anterior.
     if (editingCell?.rowIdx === rowIdx && editingCell.colIdx === colIdx) return;
     const col = columns[colIdx];
-    if (!onCellChange || !col || col.type === 'formula') return;
+    if (!onCellChange || !col || ['formula', 'rollup', 'lookup'].includes(col.type)) return;
     const row = rows[rowIdx];
     if (!row) return;
     setSelectedCell({ rowIdx, colIdx });
     setEditingCell({ rowIdx, colIdx });
     setEditValue(row.data[col.id] ?? '');
+    setEditError(null);
   };
 
+  /** Devuelve false si el valor es inválido: la celda sigue en edición. */
   const commitEdit = () => {
-    if (!editingCell) return;
+    if (!editingCell) return true;
     const { rowIdx, colIdx } = editingCell;
     const row = rows[rowIdx];
     const col = columns[colIdx];
-    if (!row || !col) return;
+    if (!row || !col) return true;
 
     // Salir sin tocar el texto no es una edición (p. ej. número guardado como texto).
     if (String(editValue ?? '') === String(row.data[col.id] ?? '')) {
       setEditingCell(null);
-      return;
+      setEditError(null);
+      return true;
     }
 
-    let finalVal = editValue;
-    if (col.type === 'number' || col.type === 'currency' || col.type === 'progress') {
-      finalVal = editValue === '' ? null : Number(editValue);
+    let finalVal: unknown = editValue;
+    if ((col.type as string) === 'multiselect' && typeof editValue === 'string') {
+      finalVal = editValue.split(',').map((item) => item.trim()).filter(Boolean);
+    } else if (editValue === '' && ['number', 'currency', 'progress', 'rating'].includes(col.type)) {
+      finalVal = null;
     }
 
-    if (col.options?.format === 'percent' && finalVal != null && !(finalVal >= 0 && finalVal <= 100)) {
-      inputRef.current?.reportValidity();
-      return;
+    const { values, errors } = validateRecord({ [col.id]: finalVal }, [col]);
+    if (errors.length) {
+      setEditError(errors[0].message);
+      return false;
     }
-    onCellChange?.(row.id, col.id, finalVal);
+    onCellChange?.(row.id, col.id, values[col.id]);
     setEditingCell(null);
+    setEditError(null);
+    return true;
   };
 
   const getColumnIcon = (type: string) => {
@@ -373,19 +383,23 @@ export const DataGrid: React.FC<DataGridProps> = ({
         );
       }
 
+      // Texto y no `type="number"`: el navegador vacía «abc» y borraría el valor anterior.
       return (
-        <input
-          ref={inputRef}
-          aria-label={col.name}
-          type={col.type === 'number' || col.type === 'currency' ? 'number' : 'text'}
-          min={col.options?.format === 'percent' ? 0 : undefined}
-          max={col.options?.format === 'percent' ? 100 : undefined}
-          step="any"
-          value={editValue ?? ''}
-          onChange={(e) => setEditValue(e.target.value)}
-          onBlur={commitEdit}
-          className="w-full h-full text-xs px-2.5 py-1 bg-surface border-none outline-none ring-2 ring-accent text-ink"
-        />
+        <>
+          <input
+            ref={inputRef}
+            aria-label={col.name}
+            aria-invalid={editError ? true : undefined}
+            aria-describedby={editError ? 'cell-error' : undefined}
+            type="text"
+            inputMode={['number', 'currency', 'progress', 'rating'].includes(col.type) ? 'decimal' : undefined}
+            value={editValue ?? ''}
+            onChange={(e) => { setEditValue(e.target.value); setEditError(null); }}
+            onBlur={commitEdit}
+            className={`w-full h-full text-xs px-2.5 py-1 bg-surface border-none outline-none ring-2 text-ink ${editError ? 'ring-danger' : 'ring-accent'}`}
+          />
+          {editError && <span id="cell-error" role="alert" className="block pt-1 text-xs text-danger whitespace-normal">{editError}</span>}
+        </>
       );
     }
 

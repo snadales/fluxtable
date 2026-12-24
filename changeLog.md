@@ -2,6 +2,13 @@
 
 ---
 
+## [2026-12-24] Los valores se revisan según el tipo de campo (snadales/fluxtable#84)
+
+- En la grilla y en el panel del registro, un valor inválido muestra un mensaje y no reemplaza el anterior; Escape cancela. Antes, «abc» en un número borraba el valor sin aviso.
+- La API revisa números, porcentajes, fechas, sí/no, opciones, correo, URL y campos calculados en las cuatro escrituras. `FLUXTABLE_VALIDATION_MODE=warn` (por defecto) guarda y solo registra; `enforce` rechaza con 400.
+
+---
+
 ## [2026-12-24] La grilla se edita con doble clic (snadales/fluxtable#85)
 
 - El doble clic edita la celda y ya no abre el panel del registro. El panel se abre con el botón «Abrir registro» de cada fila o con Espacio sobre la celda.

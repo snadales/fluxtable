@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server';
 import type { schema } from '@/db';
 import type { ResolvedActor } from '@/lib/audit/audit-helper';
 import { decidedTextFields } from '@/lib/decided-text-fields';
+import { validateRecord } from '@/lib/record-validation';
 
 type Field = typeof schema.fields.$inferSelect;
 type RowData = Record<string, unknown>;
@@ -13,6 +14,26 @@ export function selectLabel(field: Field, value: unknown) {
 }
 
 export { decidedTextFields };
+
+/**
+ * Valida los valores enviados y los deja normalizados en `changes`. Solo rechaza con
+ * FLUXTABLE_VALIDATION_MODE=enforce; en cualquier otro caso registra el aviso (nunca el valor).
+ */
+export function checkRecordValues(tableId: string, fields: Field[], changes: RowData, index?: number) {
+  const { values, errors } = validateRecord(changes, fields);
+  Object.assign(changes, values);
+  if (!errors.length) return null;
+  if (process.env.FLUXTABLE_VALIDATION_MODE !== 'enforce') {
+    for (const { fieldId, code } of errors) {
+      console.warn(JSON.stringify({ event: 'record_validation_warning', tableId, fieldId, code }));
+    }
+    return null;
+  }
+  const [first] = errors;
+  return NextResponse.json({
+    error: first.code, ...first, errors, ...(index === undefined ? {} : { index }),
+  }, { status: 400 });
+}
 
 type Protection = NonNullable<Field['protegido']>;
 /** Valor neutro al que vuelve un campo protegido cuando un humano ya no puede dar por vigente su decisión. */

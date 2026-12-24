@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { db, schema } from '@/db';
 import { eq, and, isNull, inArray, sql } from 'drizzle-orm';
 import { authorizeTable } from '@/lib/auth/database-access';
-import { applyRecordPolicy, checkSeenTexts } from '@/lib/record-policy';
+import { applyRecordPolicy, checkRecordValues, checkSeenTexts } from '@/lib/record-policy';
 import { buildActorLineage } from '@/lib/audit/audit-helper';
 import { presentRow, recordEvents } from '@/lib/record-events';
 import { uniqueFieldConflict } from '@/lib/unique-field-conflict';
@@ -64,8 +64,9 @@ export async function POST(req: NextRequest, context: RouteContext) {
       };
     });
 
-    for (const row of recordsToInsert) {
-      const denied = applyRecordPolicy(tableFields, actor, row.data);
+    for (const [index, row] of recordsToInsert.entries()) {
+      const denied = checkRecordValues(tableId, tableFields, row.data, index) ??
+        applyRecordPolicy(tableFields, actor, row.data);
       if (denied) return denied;
     }
 
@@ -119,7 +120,7 @@ export async function PATCH(req: NextRequest, context: RouteContext) {
       const byId = new Map(rows.map((row) => [row.id, row]));
       const updates = [];
 
-      for (const item of items) {
+      for (const [index, item] of items.entries()) {
         const current = byId.get(String(item.id));
         if (!current) continue;
         const expectedVersion = item.version ?? item.expected_version;
@@ -131,7 +132,8 @@ export async function PATCH(req: NextRequest, context: RouteContext) {
           if (['id', 'order', 'version', 'expected_version', 'textos_vistos', '_content', '_version'].includes(key)) continue;
           changes[(Object.hasOwn(nameToIdMap, key) ? nameToIdMap[key] : key)] = value;
         }
-        const denied = applyRecordPolicy(tableFields, actor, changes, current.data) ??
+        const denied = checkRecordValues(tableId, tableFields, changes, index) ??
+          applyRecordPolicy(tableFields, actor, changes, current.data) ??
           checkSeenTexts(tableFields, actor, changes, current.data, item.textos_vistos);
         if (denied) return denied;
         const data = { ...current.data, ...changes };

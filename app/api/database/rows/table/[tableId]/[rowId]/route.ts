@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { db, schema } from '@/db';
 import { eq, and, isNull } from 'drizzle-orm';
 import { authorizeTable } from '@/lib/auth/database-access';
-import { applyRecordPolicy, checkSeenTexts } from '@/lib/record-policy';
+import { applyRecordPolicy, checkRecordValues, checkSeenTexts } from '@/lib/record-policy';
 import { presentRow, recordEvents } from '@/lib/record-events';
 import { takeContent } from '@/lib/record-content';
 import { uniqueFieldConflict } from '@/lib/unique-field-conflict';
@@ -85,7 +85,8 @@ export async function PATCH(
       changes[targetId] = v;
     }
 
-    const denied = applyRecordPolicy(tableFields, actor, changes, existing.data) ??
+    const denied = checkRecordValues(tableId, tableFields, changes) ??
+      applyRecordPolicy(tableFields, actor, changes, existing.data) ??
       checkSeenTexts(tableFields, actor, changes, existing.data, body.textos_vistos);
     if (denied) return denied;
     const updatedData = { ...existing.data, ...changes };

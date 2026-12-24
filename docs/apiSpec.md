@@ -112,6 +112,22 @@ PATCH /api/v1/workspaces/{workspaceId}/tables/{tableId}/records/{recordId}
 
 ---
 
+### Validación de valores por tipo
+
+Aplica a crear, editar, crear en lote y editar en lote, y solo a los campos enviados. El vacío (`null` o `""`) siempre se acepta.
+
+| Tipo de campo | Regla | Código |
+|---|---|---|
+| Número, moneda, calificación | Número finito; el texto numérico (coma o punto decimal) se convierte | `INVALID_NUMBER` |
+| Porcentaje y progreso | 0 a 100 | `INVALID_PERCENT` |
+| Fecha | ISO (`AAAA-MM-DD`, con hora opcional) y existente en el calendario | `INVALID_DATE` |
+| Sí/No | Booleano o `"true"`/`"false"` | `INVALID_BOOLEAN` |
+| Selección única o múltiple | Id o etiqueta de una opción existente | `INVALID_OPTION` |
+| Texto con `options.format` `email` o `url` | Formato básico; URL solo `http`/`https` | `INVALID_EMAIL`, `INVALID_URL` |
+| Fórmula, lookup y rollup | No se escriben | `READ_ONLY_FIELD` |
+
+`FLUXTABLE_VALIDATION_MODE` define el modo: `warn` (por defecto, también ante un valor desconocido) guarda y registra tabla, campo y código, sin el valor; `enforce` responde 400 `{ error, code, message, field, fieldId, errors[] }` y no escribe nada. En lote se rechaza el lote completo y `index` indica el primer elemento inválido. Un porcentaje fuera de rango en un campo numérico se rechaza en ambos modos.
+
 ### 2.4. Eliminar Registro (Soft Delete / Papelera)
 ```http
 DELETE /api/v1/workspaces/{workspaceId}/tables/{tableId}/records/{recordId}
