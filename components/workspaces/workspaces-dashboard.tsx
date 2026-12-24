@@ -1,5 +1,6 @@
 'use client';
 
+import { IconButton } from '@/components/ui/icon-button';
 import React, { useState } from 'react';
 import { 
   LayoutDashboard, Plus, Search, ChevronDown, MoreHorizontal, 
@@ -425,6 +426,7 @@ export const WorkspacesDashboard: React.FC<WorkspacesDashboardProps> = ({
 
             {/* Filter Dropdown */}
             <select
+              aria-label="Filtrar por tipo"
               value={filterType}
               onChange={(e) => setFilterType(e.target.value as any)}
               className="px-3 py-1.5 rounded-lg border border-line bg-surface text-xs font-medium text-ink outline-none"
@@ -515,8 +517,8 @@ export const WorkspacesDashboard: React.FC<WorkspacesDashboardProps> = ({
                     </button>}
 
                     {/* Menú de 3 puntos del Workspace (Print 8) */}
-                    <button
-                      type="button"
+                    <IconButton
+                      label={`Opciones del espacio ${ws.name}`}
                       onClick={(e) => {
                         e.stopPropagation();
                         setActiveWorkspaceMenuId(activeWorkspaceMenuId === ws.id ? null : ws.id);
@@ -524,7 +526,7 @@ export const WorkspacesDashboard: React.FC<WorkspacesDashboardProps> = ({
                       className="p-1 rounded-lg text-ink-3 hover:text-ink hover:bg-surface-sunken transition-colors"
                     >
                       <MoreHorizontal className="w-4 h-4" />
-                    </button>
+                    </IconButton>
 
                     {activeWorkspaceMenuId === ws.id && (
                       <div 
@@ -594,8 +596,9 @@ export const WorkspacesDashboard: React.FC<WorkspacesDashboardProps> = ({
                       </div>
                     )}
 
-                    <button
-                      type="button"
+                    <IconButton
+                      label={`${isCollapsed ? 'Expandir' : 'Contraer'} espacio ${ws.name}`}
+                      aria-expanded={!isCollapsed}
                       onClick={() => toggleCollapse(ws.id)}
                       className="p-1 rounded-lg text-ink-3 hover:text-ink hover:bg-surface-sunken"
                     >
@@ -604,7 +607,7 @@ export const WorkspacesDashboard: React.FC<WorkspacesDashboardProps> = ({
                           isCollapsed ? '-rotate-90' : ''
                         }`}
                       />
-                    </button>
+                    </IconButton>
                   </div>
                 </div>
 
@@ -881,13 +884,13 @@ export const WorkspacesDashboard: React.FC<WorkspacesDashboardProps> = ({
                   Miembros de {selectedTarget.name}
                 </h3>
               </div>
-              <button
-                type="button"
+              <IconButton
+                label="Cerrar"
                 onClick={() => setActiveModal(null)}
                 className="p-1 rounded-lg text-ink-3 hover:text-ink hover:bg-surface-sunken"
               >
                 <X className="w-4 h-4" />
-              </button>
+              </IconButton>
             </div>
 
             <div className="space-y-3 py-2 text-xs">
@@ -928,13 +931,13 @@ export const WorkspacesDashboard: React.FC<WorkspacesDashboardProps> = ({
               <h3 className="font-bold text-sm text-ink">
                 Renombrar {selectedTarget.type === 'workspace' ? 'Espacio' : 'Base de datos'}
               </h3>
-              <button
-                type="button"
+              <IconButton
+                label="Cerrar"
                 onClick={() => setActiveModal(null)}
                 className="p-1 rounded-lg text-ink-3 hover:text-ink hover:bg-surface-sunken"
               >
                 <X className="w-4 h-4" />
-              </button>
+              </IconButton>
             </div>
 
             <div>
@@ -983,13 +986,13 @@ export const WorkspacesDashboard: React.FC<WorkspacesDashboardProps> = ({
                   Ajustes de {selectedTarget.name}
                 </h3>
               </div>
-              <button
-                type="button"
+              <IconButton
+                label="Cerrar"
                 onClick={() => setActiveModal(null)}
                 className="p-1 rounded-lg text-ink-3 hover:text-ink hover:bg-surface-sunken"
               >
                 <X className="w-4 h-4" />
-              </button>
+              </IconButton>
             </div>
 
             <div className="space-y-4 py-2 text-xs">
