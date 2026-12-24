@@ -12,6 +12,7 @@ import { getCellBadge } from '@/lib/bi/cell-badges';
 import {
   isMoneyColumn, formatClpCell, isNumericValue, shouldWrapColumn, resolveShowLabels,
 } from '@/lib/bi/card-format';
+import { labelValue, type OptionLabels } from '@/lib/bi/option-labels';
 
 interface BiCardRendererProps {
   card: {
@@ -44,6 +45,7 @@ export function BiCardRenderer({ card, onNavigateToTable, onInspectKpi }: BiCard
 
   const [data, setData] = useState<any[]>([]);
   const [columns, setColumns] = useState<string[]>([]);
+  const [labels, setLabels] = useState<OptionLabels>({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [durationMs, setDurationMs] = useState<number | null>(null);
@@ -135,6 +137,7 @@ export function BiCardRenderer({ card, onNavigateToTable, onInspectKpi }: BiCard
 
       setData(json.data || []);
       setColumns(json.columns || []);
+      setLabels(json.labels || {});
       setDurationMs(json.meta?.durationMs ?? null);
       setIsCached(Boolean(json.meta?.cached));
     } catch (err: any) {
@@ -164,7 +167,7 @@ export function BiCardRenderer({ card, onNavigateToTable, onInspectKpi }: BiCard
     const dimField = card.queryConfigJson?.dimensions?.[0]?.alias || card.queryConfigJson?.dimensions?.[0]?.field || columns[0] || 'x';
     const metricField = card.queryConfigJson?.metrics?.[0]?.alias || columns[1] || 'y';
 
-    const categories = data.map((d) => String(d[dimField] ?? ''));
+    const categories = data.map((d) => String(labelValue(labels[dimField], d[dimField]) ?? ''));
     const values = data.map((d) => Number(d[metricField]) || 0);
 
     // Formato es-CL: miles con punto, CLP sin decimales ('clp' antepone $), 'int' entero, 'pct' 1 decimal
@@ -186,7 +189,8 @@ export function BiCardRenderer({ card, onNavigateToTable, onInspectKpi }: BiCard
     const baseColor = card.visualConfigJson?.color || '#1D5BD8';
     const barData = values.map((v, i) => ({
       value: v,
-      itemStyle: colorMap && colorMap[categories[i]] ? { color: colorMap[categories[i]] } : undefined,
+      itemStyle: colorMap?.[categories[i]] || colorMap?.[String(data[i][dimField])]
+        ? { color: colorMap[categories[i]] || colorMap[String(data[i][dimField])] } : undefined,
     }));
 
     const option: any = {
@@ -273,7 +277,7 @@ export function BiCardRenderer({ card, onNavigateToTable, onInspectKpi }: BiCard
       const clickedDimValue = params.name;
       setCrossFilter(dimField, {
         field: dimField,
-        value: clickedDimValue,
+        value: String(data[params.dataIndex]?.[dimField] ?? clickedDimValue),
         label: `${dimField}: ${clickedDimValue}`,
       });
     });
@@ -475,7 +479,7 @@ export function BiCardRenderer({ card, onNavigateToTable, onInspectKpi }: BiCard
                       className={`hover:bg-blue-50/40 transition-colors ${isTotal ? 'bg-slate-50 font-bold border-t-2 border-slate-300' : ''}`}
                     >
                       {columns.map((col) => {
-                        const cellVal = row[col];
+                        const cellVal = labelValue(labels[col], row[col]);
                         let displayVal = cellVal !== null && cellVal !== undefined ? String(cellVal) : '-';
                         const isMoney = isMoneyColumn(col, card.visualConfigJson, metricAliases) && isNumericValue(cellVal);
                         const isNum = isMoney || (metricAliases.includes(col) && isNumericValue(cellVal));
