@@ -90,8 +90,12 @@ export function BiCardRenderer({ card, onNavigateToTable, onInspectKpi }: BiCard
 
       const baseConfig = card.queryConfigJson || {};
       
-      // Incorporar rango temporal si la tarjeta tiene fecha configurada
-      const dateRange = baseConfig.dateRange || (activeTimeRange.field ? activeTimeRange : undefined);
+      // Rango temporal: el guardado en la tarjeta o, solo en tablas locales, el del dashboard.
+      // Las fuentes externas no tienen la columna de sistema: sin fecha declarada no se filtran.
+      const isLocal = (card.sourceType || 'local_baserow') === 'local_baserow';
+      const globalRange = isLocal && activeTimeRange.field && activeTimeRange.preset !== 'all'
+        ? activeTimeRange : undefined;
+      const dateRange = baseConfig.dateRange || globalRange;
 
       // Incorporar filtros cruzados como filtros directos
       const mergedFilters = [...(baseConfig.filters || [])];
@@ -380,8 +384,15 @@ export function BiCardRenderer({ card, onNavigateToTable, onInspectKpi }: BiCard
         {error && (
           <div className="flex-1 flex flex-col items-center justify-center text-center p-3 text-red-500">
             <AlertCircle className="w-5 h-5 mb-1" />
-            <p className="text-xs font-medium">Error al cargar datos</p>
+            <p className="text-xs font-medium">No se pudo cargar</p>
             <p className="text-[10px] text-slate-500 mt-0.5 line-clamp-2">{error}</p>
+            <button
+              type="button"
+              onClick={fetchCardData}
+              className="mt-2 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50"
+            >
+              Reintentar
+            </button>
           </div>
         )}
 
