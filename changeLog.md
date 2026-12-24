@@ -2,6 +2,13 @@
 
 ---
 
+## [2026-12-24] Exportación CSV uniforme (snadales/fluxtable#121)
+
+- La app, los enlaces públicos y la descarga de valores incompatibles arman el archivo igual: separador `;`, UTF-8 con BOM y fin de línea CRLF. El CSV público usaba `,`.
+- Las celdas de texto que empiezan con `=`, `+`, `-`, `@`, tabulación o retorno llevan un apóstrofo delante; los números, también negativos, no cambian. Al reimportar el archivo, el apóstrofo queda en el texto.
+
+---
+
 ## [2026-12-24] La trazabilidad muestra solo autores reales (snadales/fluxtable#87)
 
 - El panel del registro muestra «Creado por» y «Modificado por» con el nombre, el tipo (Persona, Integración o Agente) y la fecha local. Si no consta, dice «Sin registro de autor»; antes mostraba un agente y horas fijas.

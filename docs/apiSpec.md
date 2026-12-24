@@ -132,6 +132,10 @@ Aplica a crear, editar, crear en lote y editar en lote, y solo a los campos envi
 
 Listar, leer, crear y editar (también en lote) entregan `_created_by`, `_updated_by` (`cliente:nombre` o `null`), `_created_at` y `_updated_at`. No se incluyen en los avisos de webhooks ni en los enlaces públicos.
 
+### Exportación CSV
+
+La app y `GET /api/public/views/{token}?format=csv` entregan el mismo formato: `;`, UTF-8 con BOM, CRLF y comillas dobladas. Las celdas de texto que empiezan con `=`, `+`, `-`, `@`, tabulación o retorno (también tras espacios) llevan un apóstrofo delante, que queda en el texto al reimportar. Los valores numéricos no cambian.
+
 ### 2.4. Eliminar Registro (Soft Delete / Papelera)
 ```http
 DELETE /api/v1/workspaces/{workspaceId}/tables/{tableId}/records/{recordId}
