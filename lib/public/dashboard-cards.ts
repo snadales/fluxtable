@@ -6,6 +6,7 @@ import { BiViewsGenerator as Views } from '@/lib/bi/generators/views-generator';
 import { BiQueryBuilder } from '@/lib/bi/analytics/query-builder';
 import { bindQuery, localRelation, validQueryStructure } from '@/lib/bi/analytics/query-policy';
 import { sensitive } from './view';
+import { labelValue, optionLabels } from '@/lib/bi/option-labels';
 
 const { biCards, tables, bases, fields } = schema;
 const maxRows = 500;
@@ -112,7 +113,7 @@ async function sources(workspaceId: string) {
       ...config, tableOrView: '(' + selectSql + ') AS public_source',
       limit: Math.min(config.limit ?? maxRows + 1, maxRows + 1),
     });
-    return { table: table.name, built };
+    return { table: table.name, built, labels: optionLabels(selected, config, n => Views.sanitizeIdentifier(n)) };
   };
 }
 
@@ -123,11 +124,13 @@ export async function dashboardCards(dashboard: { id: string; workspaceId: strin
   const resolve = await sources(dashboard.workspaceId);
   const allowed = [];
   for (const card of cards) {
-    const source = await resolve(card);
-    if (!source) continue;
+    const resolved = await resolve(card);
+    if (!resolved) continue;
+    // Las etiquetas quedan fuera de la revisión para no invalidar los enlaces ya publicados.
+    const { labels, ...source } = { labels: undefined, ...resolved };
     const { id, name, chartType } = card;
     const revision = createHash('sha256').update(JSON.stringify([id, name, chartType, source])).digest('hex');
-    allowed.push({ id, name, chartType, revision, source });
+    allowed.push({ id, name, chartType, revision, source, labels });
   }
   return { allowed, excluded: cards.length - allowed.length };
 }
@@ -138,5 +141,6 @@ export async function cardData(card: Awaited<ReturnType<typeof dashboardCards>>[
   const { sql, params } = source.built;
   const { rows } = await db.execute(bindQuery(sql, params));
   const columns = Object.keys(rows[0] ?? {});
-  return { columns, rows: rows.slice(0, maxRows).map(row => columns.map(key => row[key])), truncated: rows.length > maxRows };
+  return { columns, 
+    rows: rows.slice(0, maxRows).map(row => columns.map(key => labelValue(card.labels?.[key], row[key]))), truncated: rows.length > maxRows };
 }
