@@ -42,3 +42,29 @@ for (const size of [{ width: 844, height: 390 }, { width: 932, height: 430 }]) {
     });
   });
 }
+
+// Con las barras de Safari a la vista, un iPhone horizontal deja unos 280 px de alto (snadales/fluxtable#97).
+test.describe('teléfono horizontal con la barra de Safari', () => {
+  test.use({ viewport: { width: 844, height: 280 }, hasTouch: true });
+
+  test('se ven al menos tres filas, también con filtros y borrador', async ({ page, baseURL }) => {
+    await open(page, baseURL!);
+    expect((await measure(page)).visible).toBeGreaterThanOrEqual(3);
+
+    await page.getByRole('button', { name: 'Filtro', exact: true }).click();
+    await page.getByRole('button', { name: 'Añadir condición' }).click();
+    await page.getByPlaceholder(/valor/i).fill('PED');
+    await page.getByRole('button', { name: 'Aplicar', exact: true }).click();
+    await expect(page.getByText('Vista modificada')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Limpiar' })).toBeVisible();
+    expect((await measure(page)).visible).toBeGreaterThanOrEqual(3);
+
+    // Las cabeceras son opacas (las filas no se transparentan) y la navegación no resta alto.
+    const colors = await page.locator('.grid-scroll thead th').evaluateAll(
+      (cells) => cells.map((c) => getComputedStyle(c).backgroundColor));
+    for (const color of colors) expect(color).toMatch(/^rgb\(/);
+    const nav = (await page.getByRole('navigation', { name: 'Navegación móvil' }).boundingBox())!;
+    expect(nav.x).toBe(0);
+    expect(nav.height).toBe(280);
+  });
+});

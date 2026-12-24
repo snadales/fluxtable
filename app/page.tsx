@@ -2113,17 +2113,19 @@ export default function HomePage() {
       </div>
       </div>
 
-      <ViewActions key={savedGrid.selected?.id ?? 'grid'} grid={savedGrid} canEdit={canEdit} close={() => setPanel(null)} />
       {savedGrid.status && <p role="status" className="px-4 py-2 text-sm text-ink">{savedGrid.status}</p>}
       {filters.some(f => !columns.some(c => c.id === f.fieldId)) &&
         <p role="status" className="bg-amber-50 p-2 text-xs text-amber-900">Filtro inválido. Se ignoraron los campos que ya no existen.</p>}
-      {filters.length > 0 && <div className="flex shrink-0 items-center gap-2 overflow-x-auto whitespace-nowrap border-b border-line bg-surface px-4 py-2 text-xs">
-        {filters.map(filter => <button key={filter.id} className="rounded-full bg-blue-50 px-3 py-1 text-blue-900"
-          onClick={() => setFilters(filters.filter(f => f.id !== filter.id))}>
-          {filter.fieldId} {filter.value} ×
-        </button>)}
-        <button onClick={() => setFilters([])}>Limpiar</button>
-      </div>}
+      <div className="table-bars contents">
+        <ViewActions key={savedGrid.selected?.id ?? 'grid'} grid={savedGrid} canEdit={canEdit} close={() => setPanel(null)} />
+        {filters.length > 0 && <div className="flex shrink-0 items-center gap-2 overflow-x-auto whitespace-nowrap border-b border-line bg-surface px-4 py-2 text-xs">
+          {filters.map(filter => <button key={filter.id} className="rounded-full bg-blue-50 px-3 py-1 text-blue-900"
+            onClick={() => setFilters(filters.filter(f => f.id !== filter.id))}>
+            {filter.fieldId} {filter.value} ×
+          </button>)}
+          <button onClick={() => setFilters([])}>Limpiar</button>
+        </div>}
+      </div>
       {notice && <button className="bg-amber-50 text-amber-900 text-sm p-2" onClick={() => setNotice('')}>{notice} · Cerrar</button>}
       {/* Main Content Area */}
       <main className="table-main flex-1 overflow-auto p-4" onTouchStart={e => startGesture(e, 'records')}
