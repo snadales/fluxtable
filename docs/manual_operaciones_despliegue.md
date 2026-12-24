@@ -167,7 +167,30 @@ Las migraciones nuevas se probaron con datos previos en PGlite. Las verificacion
 ## Respaldo y restauración (`scripts/backup.sh`, `scripts/restore_test.sh`)
 
 - `backup.sh` corre en modo **prueba** por defecto. El cron de producción debe pasar `--modo real`; sin eso no se guarda ningún respaldo. `--modo llenar` solo lista lo que borraría la rotación.
+- **Antes de actualizar la carpeta del servidor** hay que ejecutar el paso siguiente. No hacerlo deja el respaldo sin guardar.
 - Horario: 23:30 de Chile (definir la zona en el cron, no fijar la hora en UTC). Restauración de prueba: domingo 04:50 UTC.
 - Requisitos antes de desplegar: monitor de Uptime Kuma propio con su ítem `op://IA/zbook_kuma_push_fluxtable_backup` (ya no se usa el de otro servicio) y, para el aviso separado del NAS, `op://IA/zbook_kuma_push_fluxtable_backup_nas`. Cada monitor con intervalo de latido que alerte tras 26 horas sin señal.
 - Restaurar desde el NAS: `scripts/restore_test.sh /mnt/backups/zbook-dumps/fluxtable`. Nunca restaurar sobre la base de producción.
 - Los scripts van juntos: `respaldo_comun.sh` debe estar en la misma carpeta.
+
+### Paso obligatorio del despliegue: respaldo y etiqueta de reversa
+
+Con autorización del dueño, en zbook, antes del `git checkout` de la versión nueva:
+
+```bash
+cd ~/docker/fluxtable
+git fetch origin
+
+# 1. Tarea programada en modo real. El backup.sh anterior ignora el argumento,
+#    así que la línea sirve antes, después y al revertir (no hay que deshacerla).
+git show <SHA>:scripts/cron-respaldo.sh | bash -s -- --aplicar   # debe terminar en "OK:"
+
+# 2. Etiquetar la imagen que está corriendo, sin pisar una etiqueta ya puesta.
+ACTUAL=$(docker inspect -f '{{.Image}}' fluxtable-app)
+docker image inspect fluxtable-app:pre-137 >/dev/null 2>&1 || docker tag "$ACTUAL" fluxtable-app:pre-137
+[ "$(docker image inspect -f '{{.Id}}' fluxtable-app:pre-137)" = "$ACTUAL" ] && echo "OK: pre-137" || echo "ALTO: pre-137 no es la imagen en uso"
+```
+
+Si cualquiera de los dos no dice `OK`, detener el despliegue. Después de actualizar, ejecutar `scripts/backup.sh --modo real` y comprobar la copia en el NAS. Sin los monitores de Kuma la copia igual se guarda en ambos destinos, pero el script termina con error y nadie recibe aviso si falta.
+
+Antes de revertir, `docker image inspect fluxtable-app:pre-137` debe encontrar la imagen.

@@ -80,6 +80,14 @@ describe.runIf(process.platform === 'linux')('respaldo de FluxTable', () => {
     expect(avisos()).toEqual([expect.stringMatching(/^local up /), expect.stringMatching(/^nas up /)]);
   });
 
+  it('real sin monitores creados: la copia queda en los dos destinos aunque termine en error', () => {
+    const r = real({ KUMA_PUSH_TOKEN: '', KUMA_PUSH_TOKEN_NAS: '' });
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain('respaldo hecho, pero sin monitor propio');
+    expect(lista(env.BACKUP_DIR)).toHaveLength(3);
+    expect(lista(nas())).toEqual(lista(env.BACKUP_DIR));
+  });
+
   it('por defecto es prueba: no deja respaldo ni avisa', () => {
     const r = correr('backup.sh');
     expect(r.status, r.stderr).toBe(0);
