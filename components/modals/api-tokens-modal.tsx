@@ -214,7 +214,7 @@ export const ApiTokensModal: React.FC<ApiTokensModalProps> = ({ isOpen, onClose 
                       {t.lastUsedAt && ` · Último uso: ${new Date(t.lastUsedAt).toLocaleDateString('es-CL')}`}
                     </div>
                   </div>
-                  <div className="text-[11px] font-mono text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
+                  <div className="text-[11px] font-mono text-ok bg-ok-tint px-2 py-0.5 rounded border border-ok">
                     Lectura & Escritura
                   </div>
                 </div>

@@ -344,7 +344,7 @@ export function BiCardRenderer({ card, onNavigateToTable, onInspectKpi }: BiCard
             >
               <TableIcon className="w-2.5 h-2.5 text-blue-600 shrink-0" />
               <span className="font-bold text-blue-700">{sourceTable.code || 'Txxx'}</span>
-              <span className="text-slate-500 group-hover/tbl:text-blue-600 max-w-[120px] truncate hidden md:inline">
+              <span className="text-ink-2 group-hover/tbl:text-blue-700 max-w-[120px] truncate hidden md:inline">
                 · {sourceTable.name}
               </span>
               <ArrowUpRight className="w-2.5 h-2.5 text-slate-400 group-hover/tbl:text-blue-600 transition-colors" />
@@ -353,12 +353,12 @@ export function BiCardRenderer({ card, onNavigateToTable, onInspectKpi }: BiCard
         </div>
         <div className="flex items-center gap-2 shrink-0">
           {isCached && (
-            <span className="text-[9px] font-mono px-1.5 py-0.2 bg-emerald-50 text-emerald-600 rounded border border-emerald-200">
+            <span className="text-[11px] font-mono px-1.5 py-0.2 bg-ok-tint text-ok rounded border border-ok">
               Caché 1ms
             </span>
           )}
           {durationMs !== null && !isCached && (
-            <span className="text-[9px] font-mono text-slate-400">
+            <span className="text-[11px] font-mono text-ink-3">
               {durationMs}ms
             </span>
           )}
@@ -382,10 +382,10 @@ export function BiCardRenderer({ card, onNavigateToTable, onInspectKpi }: BiCard
         )}
 
         {error && (
-          <div className="flex-1 flex flex-col items-center justify-center text-center p-3 text-red-500">
+          <div className="flex-1 flex flex-col items-center justify-center text-center p-3 text-error">
             <AlertCircle className="w-5 h-5 mb-1" />
             <p className="text-xs font-medium">No se pudo cargar</p>
-            <p className="text-[10px] text-slate-500 mt-0.5 line-clamp-2">{error}</p>
+            <p className="text-[11px] text-ink-2 mt-0.5 line-clamp-2">{error}</p>
             <button
               type="button"
               onClick={fetchCardData}
