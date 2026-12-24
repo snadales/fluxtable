@@ -152,3 +152,10 @@ en ese caso el campo tiene prioridad. Las notas nunca se guardan entre los datos
 
 Errores: `400 CONTENT_TOO_LONG`, `400 INVALID_CONTENT`. El cambio queda en la auditoría como
 `content`, con el valor anterior y el nuevo.
+
+### Control de versión
+
+Envía `version` (el `_version` leído) en cada `PATCH`. Si la fila cambió, responde
+`409 CONFLICT_OPTIMISTIC_LOCK` o `CONFLICT_CONCURRENT_UPDATE`: vuelve a leer la fila y decide antes
+de reenviar. Sin `version` el comportamiento no cambia (gana la última escritura), por lo que se
+recomienda que las integraciones la envíen.

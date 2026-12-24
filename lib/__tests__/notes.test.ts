@@ -40,7 +40,7 @@ describe('guardado de notas', () => {
   it('reintenta solo si la nota no cambió en el servidor', async () => {
     const request = server('antes');
     expect(await patchNotes({ url: '/r', content: 'mía', base: 'antes', version: 4, request }))
-      .toEqual({ ok: true, version: 6 });
+      .toMatchObject({ ok: true, version: 6, conflicted: true });
   });
 
   it('no pisa en silencio la nota de otra persona', async () => {

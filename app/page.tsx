@@ -7,7 +7,8 @@ import { MobileRecords, RecordField } from '@/components/grid/mobile-records';
 import { decidedTextFields } from '@/lib/decided-text-fields';
 import { QuickNavigation } from '@/components/grid/quick-navigation';
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { createRowQueue } from '@/lib/client/save-row';
+import { createRowSaver, type Conflict, type ServerRow } from '@/lib/client/save-row';
+import { ConflictDialog } from '@/components/grid/conflict-dialog';
 import { createNoteSaver, patchNotes } from '@/lib/client/notes';
 import { DataGrid, ColumnDef, RowData } from '@/components/grid/data-grid';
 import { CalendarView } from '@/components/calendar/calendar-view';
@@ -102,19 +103,49 @@ export default function HomePage() {
   const [selectedRecord, setSelectedRecord] = useState<RowData | null>(null);
   const recordId = selectedRecord?.id;
 
-  // Escrituras en serie por registro y versión conocida de cada uno.
-  const [rowQueue] = useState(createRowQueue);
-  const versions = useRef(new Map<string, number>());
+  // Escrituras en serie por registro, con la versión conocida de cada uno.
+  const [rowSaver] = useState(createRowSaver);
+  const { versions } = rowSaver;
+
+  // La fila mostrada queda igual a la versión del servidor, salvo lo que aún se está enviando.
+  const applyServerRow = (rowId: string, server: ServerRow, pending = new Set<string>()) => {
+    const apply = (r: RowData): RowData => ({
+      ...r,
+      version: server._version ?? r.version,
+      data: {
+        ...r.data,
+        ...Object.fromEntries(Object.keys(r.data)
+          .filter((key) => server[key] !== undefined && !pending.has(key))
+          .map((key) => [key, server[key]])),
+      },
+      content: server._content !== undefined ? server._content ?? '' : r.content,
+    });
+    setRows((prev) => prev.map((r) => (r.id === rowId ? apply(r) : r)));
+    setSelectedRecord((prev) => (prev?.id === rowId ? apply(prev) : prev));
+  };
+
+  // Un aviso de conflicto a la vez.
+  const [conflict, setConflict] = useState<(Conflict & { resolve: (answer: 'mine' | 'theirs') => void }) | null>(null);
+  const conflictTurn = useRef<Promise<unknown>>(Promise.resolve());
+  const askConflict = (data: Conflict) => {
+    const answer = conflictTurn.current.then(() => new Promise<'mine' | 'theirs'>((resolve) => {
+      setConflict({ ...data, resolve: (choice) => { setConflict(null); resolve(choice); } });
+    }));
+    conflictTurn.current = answer;
+    return answer;
+  };
   const [, setNoteTick] = useState(0);
   const [notes] = useState(() => createNoteSaver(
-    (rowId, tableId, content, base) => rowQueue(rowId, async () => {
+    (rowId, tableId, content, base) => rowSaver.queue(rowId, async () => {
       const result = await patchNotes({
         url: `/api/database/rows/table/${tableId}/${rowId}?user_field_names=true`,
-        content, base, version: versions.current.get(rowId),
+        content, base, version: versions.get(rowId),
       });
-      if (result.version) versions.current.set(rowId, result.version);
+      if (result.version) versions.set(rowId, result.version);
+      if (result.conflicted) rowSaver.markStale(rowId);
+      if (result.row) applyServerRow(rowId, result.row);
       if (result.ok) {
-        const apply = (r: RowData) => ({ ...r, content, version: result.version ?? r.version });
+        const apply = (r: RowData) => ({ ...r, content });
         setRows((prev) => prev.map((r) => (r.id === rowId ? apply(r) : r)));
         setSelectedRecord((prev) => (prev?.id === rowId ? apply(prev) : prev));
       }
@@ -554,7 +585,7 @@ export default function HomePage() {
             actorLineage: r._actor_lineage || {},
           };
         });
-        mappedRows.forEach((r) => versions.current.set(r.id, r.version));
+        mappedRows.forEach((r) => versions.set(r.id, r.version));
         setRows(mappedRows);
         return mappedRows;
       } else if (request === dataRequest.current) {
@@ -569,7 +600,7 @@ export default function HomePage() {
         setLoadedTable(targetId);
       }
     }
-  }, [currentTableId]);
+  }, [currentTableId, versions]);
 
   // Cargar workspaces
   const loadWorkspaces = useCallback(async () => {
@@ -1007,6 +1038,10 @@ export default function HomePage() {
   const handleCellChange = async (rowId: string, colId: string, newValue: any,
     visto = rows.find((r) => r.id === rowId)) => {
     if (!canEdit) return;
+    const column = columns.find((c) => c.id === colId);
+    const before = visto?.data[colId];
+    // Cerrar el editor sin cambiar nada no es una edición.
+    if (!column?.protegido && (before ?? '') === (newValue ?? '')) return;
     const textosVistos = columns.some((c) => c.id === colId && c.protegido)
       ? Object.fromEntries(decidedTextFields.map((name) => [name, visto?.data[name]]))
       : undefined;
@@ -1016,7 +1051,6 @@ export default function HomePage() {
         if (r.id === rowId) {
           return {
             ...r,
-            version: r.version + 1,
             data: {
               ...r.data,
               [colId]: newValue,
@@ -1031,39 +1065,25 @@ export default function HomePage() {
 
     // Guardado en segundo plano
     setSyncStatus('saving');
-    try {
-      const patchRes = await rowQueue(rowId, () => fetch(`/api/database/rows/table/${currentTableId}/${rowId}?user_field_names=true`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ [colId]: newValue, textos_vistos: textosVistos }),
-      }));
-      if (patchRes.ok) {
-        // El servidor puede reiniciar campos protegidos (p. ej. la aprobación al editar el texto).
-        const saved = await patchRes.json();
-        if (saved._version) {
-          versions.current.set(rowId, saved._version);
-          setRows((prev) => prev.map((r) => (r.id === rowId ? { ...r, version: saved._version } : r)));
-        }
-        const reset = Object.fromEntries(columns
-          .filter((c) => c.protegido && c.id !== colId && saved[c.id] !== undefined)
-          .map((c) => [c.id, saved[c.id]]));
-        const apply = <T extends RowData>(r: T): T => ({ ...r, data: { ...r.data, ...reset } });
-        setRows((prev) => prev.map((r) => (r.id === rowId ? apply(r) : r)));
-        setSelectedRecord((prev) => (prev?.id === rowId ? apply(prev) : prev));
-        setSyncStatus('saved');
-      } else {
-        setSyncStatus('error');
-        if (patchRes.status === 409) {
-          const { error, message } = await patchRes.json().catch(() => ({}));
-          // Lo mostrado quedó atrás: se recarga para que la persona decida sobre lo vigente.
-          const fresh = (await loadData())?.find((r) => r.id === rowId);
-          if (fresh) setSelectedRecord((prev) => (prev?.id === rowId ? fresh : prev));
-          if (error === 'SEEN_TEXT_MISMATCH') window.alert(message);
-        }
-      }
-    } catch (e) {
-      console.error('Error guardando celda:', e);
-      setSyncStatus('error');
+    const result = await rowSaver.saveRow(rowId, {
+      url: `/api/database/rows/table/${currentTableId}/${rowId}?user_field_names=true`,
+      changes: { [colId]: newValue },
+      base: { [colId]: before },
+      extra: { textos_vistos: textosVistos },
+      ask: askConflict,
+    });
+    if (result.status !== 'error') {
+      // Incluye los campos protegidos que el servidor reinicia (p. ej. la aprobación al editar el texto).
+      applyServerRow(rowId, result.row, result.pending);
+      setSyncStatus('saved');
+      return;
+    }
+    setSyncStatus('error');
+    if (result.code === 'SEEN_TEXT_MISMATCH' || result.code?.startsWith('CONFLICT_')) {
+      // Lo mostrado quedó atrás: se recarga para que la persona decida sobre lo vigente.
+      const fresh = (await loadData())?.find((r) => r.id === rowId);
+      if (fresh) setSelectedRecord((prev) => (prev?.id === rowId ? fresh : prev));
+      if (result.code === 'SEEN_TEXT_MISMATCH') window.alert(result.message);
     }
   };
 
@@ -1111,7 +1131,7 @@ export default function HomePage() {
           data: newPayload,
           content: created._content ?? '',
         };
-        versions.current.set(newRow.id, newRow.version);
+        versions.set(newRow.id, newRow.version);
         setRows((prev) => [newRow, ...prev]);
         if (open) setSelectedRecord(newRow);
         setSyncStatus('saved');
@@ -1220,6 +1240,7 @@ export default function HomePage() {
 
   return (
     <div className="app-shell flex flex-col overflow-hidden bg-slate-50 dark:bg-slate-950">
+      {conflict && <ConflictDialog key={conflict.rowId} conflict={conflict} columns={columns} resolve={conflict.resolve} />}
       <QuickNavigation tables={tablesList} openTable={openTableTab} openDashboard={openDashboardTab} />
       {/* 0. Barra de Pestañas Global Multi-Documento (Issue #33) */}
       <DocumentTabBar
