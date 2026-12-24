@@ -83,3 +83,18 @@ describe('notas del registro', () => {
     expect(stored.data).toEqual({ [field.id]: 'celda' });
   });
 });
+
+describe('autoría del registro', () => {
+  it('la API entrega autor y fechas; editar no inventa el autor de un registro sin linaje', async () => {
+    const created = await (await POST(request('POST', { Nombre: 'Dos' }), table())).json();
+    expect(created).toMatchObject({ _created_by: 'user:Prueba', _updated_by: 'user:Prueba' });
+    expect(Date.parse(created._created_at)).not.toBeNaN();
+    expect(Date.parse(created._updated_at)).not.toBeNaN();
+
+    const [old] = await state.db.insert(schema.records).values({ tableId, data: {} }).returning();
+    const patched = await (await PATCH(request('PATCH', { Nombre: 'Tres' }), row(old.id))).json();
+    expect(patched._created_by).toBeNull();
+    expect(patched._actor_lineage.createdBy).toBeUndefined();
+    expect(patched._actor_lineage.updatedBy.name).toBe('Prueba');
+  });
+});

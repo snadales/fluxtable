@@ -94,11 +94,11 @@ export function AuditLogDrawer({ isOpen, onClose, tableId }: AuditLogDrawerProps
         </span>
       );
     }
-    if (lower.includes('human') || lower.includes('snadales') || lower.includes('sebastián')) {
+    if (lower.includes('human')) {
       return (
         <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
           <User className="w-3 h-3 text-emerald-600" />
-          Sebastián Nadales (Admin)
+          Persona
         </span>
       );
     }

@@ -73,6 +73,8 @@ test('entrar y salir sin cambiar no envía nada; Enter guarda una vez; Escape ca
   await openGrid(page, baseURL!, sent);
   await cell(page, 2).dblclick();
   await page.keyboard.press('Enter');
+  // El foco vuelve a la celda en el siguiente cuadro; si se sigue antes, cierra el editor que se abra.
+  await expect(cell(page, 2)).toBeFocused();
   await cell(page, 1).dblclick();
   await cell(page, 0).click();
   await expect(page.getByRole('grid').getByRole('textbox')).toHaveCount(0);
@@ -80,6 +82,7 @@ test('entrar y salir sin cambiar no envía nada; Enter guarda una vez; Escape ca
   await cell(page, 2).dblclick();
   await editor(page, 'Estado').fill('Descartado');
   await page.keyboard.press('Escape');
+  await expect(cell(page, 2)).toBeFocused();
   await expect(cell(page, 2)).toHaveText('Nuevo');
   expect(sent).toEqual([]);
 

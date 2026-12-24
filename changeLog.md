@@ -2,6 +2,14 @@
 
 ---
 
+## [2026-12-24] La trazabilidad muestra solo autores reales (snadales/fluxtable#87)
+
+- El panel del registro muestra «Creado por» y «Modificado por» con el nombre, el tipo (Persona, Integración o Agente) y la fecha local. Si no consta, dice «Sin registro de autor»; antes mostraba un agente y horas fijas.
+- Editar un registro antiguo sin autor ya no anota a quien lo edita como su creador. No se reescriben datos históricos.
+- La API agrega `_created_by`, `_updated_by`, `_created_at` y `_updated_at`.
+
+---
+
 ## [2026-12-24] Los valores se revisan según el tipo de campo (snadales/fluxtable#84)
 
 - En la grilla y en el panel del registro, un valor inválido muestra un mensaje y no reemplaza el anterior; Escape cancela. Antes, «abc» en un número borraba el valor sin aviso.

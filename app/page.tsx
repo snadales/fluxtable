@@ -57,6 +57,8 @@ import { Badge } from '@/components/ui/badge';
 import { ProgressBar } from '@/components/ui/progress-bar';
 import { Rating } from '@/components/ui/rating';
 import { formatCurrency, formatDate, formatNumber } from '@/lib/formatters';
+import { authorFields } from '@/lib/actor-label';
+import { RecordAuthors } from '@/components/grid/record-authors';
 
 const DEFAULT_COLUMNS: ColumnDef[] = [
   { id: 'Código Contenedor', name: 'Código Contenedor', type: 'text', width: 170, isPrimary: true },
@@ -120,6 +122,7 @@ export default function HomePage() {
           .map((key) => [key, server[key]])),
       },
       content: server._content !== undefined ? server._content ?? '' : r.content,
+      ...(server._updated_at !== undefined && authorFields(server)),
     });
     setRows((prev) => prev.map((r) => (r.id === rowId ? apply(r) : r)));
     setSelectedRecord((prev) => (prev?.id === rowId ? apply(prev) : prev));
@@ -583,7 +586,7 @@ export default function HomePage() {
             version: r._version,
             data: rowData,
             content: r._content ?? '',
-            actorLineage: r._actor_lineage || {},
+            ...authorFields(r),
           };
         });
         mappedRows.forEach((r) => versions.set(r.id, r.version));
@@ -1113,6 +1116,7 @@ export default function HomePage() {
           version: created._version ?? 1,
           data: Object.fromEntries(columns.map((c) => [c.id, created[c.id] ?? values[c.id] ?? ''])),
           content: created._content ?? '',
+          ...authorFields(created),
         };
         versions.set(newRow.id, newRow.version);
         setRows((prev) => [newRow, ...prev]);
@@ -2457,38 +2461,14 @@ export default function HomePage() {
               </p>
             </div>
 
-            {/* Trazabilidad y Auditoría de Agentes */}
+            {/* Trazabilidad */}
             <div className="pt-3 border-t border-slate-100 dark:border-slate-800 text-[11px] text-slate-500 space-y-2">
               <div className="flex items-center justify-between">
-                <span className="font-bold text-slate-700 dark:text-slate-300">Trazabilidad de Agentes</span>
+                <span className="font-bold text-slate-700 dark:text-slate-300">Trazabilidad</span>
                 <span className="font-mono text-[10px] text-slate-400">v{selectedRecord.version}</span>
               </div>
               
-              {/* Creado por */}
-              <div className="p-2 rounded-lg bg-purple-50/60 dark:bg-purple-950/30 border border-purple-200/60 space-y-0.5">
-                <div className="flex items-center justify-between text-[10px] text-purple-600 font-semibold uppercase">
-                  <span>🤖 Origen / Ingesta:</span>
-                  <span>{selectedRecord.actorLineage?.createdBy?.timestamp ? new Date(selectedRecord.actorLineage.createdBy.timestamp).toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit' }) : '14:20'}</span>
-                </div>
-                <div className="font-semibold text-purple-900 dark:text-purple-200 truncate">
-                  {selectedRecord.actorLineage?.createdBy?.name 
-                    ? `${selectedRecord.actorLineage.createdBy.actor}: ${selectedRecord.actorLineage.createdBy.name}` 
-                    : selectedRecord.createdBy || 'agent: Antigravity (Gemini 2.5 Flash)'}
-                </div>
-              </div>
-
-              {/* Modificado por */}
-              <div className="p-2 rounded-lg bg-amber-50/60 dark:bg-amber-950/30 border border-amber-200/60 space-y-0.5">
-                <div className="flex items-center justify-between text-[10px] text-amber-600 font-semibold uppercase">
-                  <span>🧠 Edición / Normalización:</span>
-                  <span>{selectedRecord.actorLineage?.updatedBy?.timestamp ? new Date(selectedRecord.actorLineage.updatedBy.timestamp).toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit' }) : '15:10'}</span>
-                </div>
-                <div className="font-semibold text-amber-900 dark:text-amber-200 truncate">
-                  {selectedRecord.actorLineage?.updatedBy?.name 
-                    ? `${selectedRecord.actorLineage.updatedBy.actor}: ${selectedRecord.actorLineage.updatedBy.name}` 
-                    : selectedRecord.updatedBy || 'agent: Antigravity (Gemini 2.5 Flash)'}
-                </div>
-              </div>
+              <RecordAuthors record={selectedRecord} />
 
               {/* Botón Ver Historial */}
               {canManage && <button
