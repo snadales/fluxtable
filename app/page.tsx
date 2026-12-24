@@ -3,7 +3,9 @@
 import { dashboardPath, dashboardTab, navigate } from '@/lib/navigation';
 import { gridPath, readFilters, fitsLink } from '@/lib/grid-navigation';
 import { mobileGesture } from '@/lib/mobile-gestures';
-import { MobileRecords, RecordField } from '@/components/grid/mobile-records';
+import { MobileRecords } from '@/components/grid/mobile-records';
+import { FieldEditor } from '@/components/fields/field-editor';
+import { FieldValue, fieldText } from '@/components/fields/field-value';
 import { RecordForm } from '@/components/grid/record-form';
 import { decidedTextFields } from '@/lib/decided-text-fields';
 import { QuickNavigation } from '@/components/grid/quick-navigation';
@@ -54,11 +56,9 @@ import {
   ChevronDown, Folder, Palette, LayoutDashboard,
   Webhook, History, Layers, MoreHorizontal, MessageSquare
 } from 'lucide-react';
-import { Badge } from '@/components/ui/badge';
 import { KanbanView } from '@/components/views/kanban-view';
 import { ProgressBar } from '@/components/ui/progress-bar';
 import { Rating } from '@/components/ui/rating';
-import { formatCurrency, formatDate, formatNumber } from '@/lib/formatters';
 import { isNumericColumn, toCsv } from '@/lib/csv';
 import { authorFields } from '@/lib/actor-label';
 import { RecordAuthors } from '@/components/grid/record-authors';
@@ -1044,6 +1044,12 @@ export default function HomePage() {
 
   // 2. Manejo de actualización de celdas con guardado asíncrono
   // `visto` es la fila tal como se mostraba al decidir (el panel de detalle guarda su propia copia).
+  /** Nombre visible de un registro: su campo principal, nunca el identificador interno. */
+  const recordTitle = (row: RowData) => {
+    const primary = columns.find((c) => c.isPrimary) ?? columns[0];
+    return primary && row.data[primary.id] ? fieldText(primary, row.data[primary.id]) : 'Registro';
+  };
+
   const handleCellChange = async (rowId: string, colId: string, newValue: any,
     visto = rows.find((r) => r.id === rowId)) => {
     if (!canEdit) return;
@@ -2259,7 +2265,7 @@ export default function HomePage() {
             <div>
               <span className="text-[10px] font-mono text-slate-400 uppercase">Detalle del Registro</span>
               <h3 className="font-bold text-sm text-slate-900 dark:text-white line-clamp-2">
-                {String(selectedRecord.data[columns[0]?.id] || selectedRecord.data['nombre'] || selectedRecord.data['Código Contenedor'] || selectedRecord.id)}
+                {recordTitle(selectedRecord)}
               </h3>
             </div>
             <div className="flex items-center gap-1">
@@ -2269,7 +2275,7 @@ export default function HomePage() {
                   setActiveCommentTarget({
                     type: 'row',
                     id: selectedRecord.id,
-                    title: `Fila ${selectedRecord.data['Código Contenedor'] || selectedRecord.id}`,
+                    title: `Fila ${recordTitle(selectedRecord)}`,
                   });
                   setShowCommentsDrawer(true);
                 }}
@@ -2306,33 +2312,23 @@ export default function HomePage() {
                   if (!allImgs.includes(u)) allImgs.push(u);
                 }
               }
-              const rowTitle = String(selectedRecord.data[columns[0]?.id] || selectedRecord.data['nombre'] || 'Producto');
+              const rowTitle = recordTitle(selectedRecord);
               return <DrawerImageGallery urls={allImgs} title={rowTitle} />;
             })()}
 
             {isPhone && canEdit && <div className="space-y-4">
-              {columns.filter(c => c.type !== 'formula').map(c => <RecordField key={selectedRecord.id + ':' + c.id + ':' + String(selectedRecord.data[c.id])}
+              {columns.map(c => <FieldEditor key={selectedRecord.id + ':' + c.id + ':' + String(selectedRecord.data[c.id])}
                 column={c} value={selectedRecord.data[c.id]} save={value => handleCellChange(selectedRecord.id, c.id, value, selectedRecord)} />)}
             </div>}
             <div className="space-y-2.5 text-xs">
-              {columns.filter(c => !isPhone || !canEdit || c.type === "formula" || extractImageUrls(selectedRecord.data[c.id], c.name).length > 0 || isWebUrl(selectedRecord.data[c.id])).map((c: any) => {
+              {columns.filter(c => !isPhone || !canEdit || isWebUrl(selectedRecord.data[c.id])).map((c: any) => {
                 const val = selectedRecord.data[c.id];
                 if (val === null || val === undefined || val === '') return null;
-                if (extractImageUrls(val, c.name).length > 0) return null;
+                if (c.type !== 'attachment' && extractImageUrls(val, c.name).length > 0) return null;
                 if (c.name === 'content_hash' || c.name === 'variantes_json') return null;
 
-                let rendered: React.ReactNode = <span className="text-slate-700 dark:text-slate-200 break-words whitespace-pre-wrap">{String(val)}</span>;
-                if (c.type === 'number') {
-                  rendered = <span className="font-mono">{formatNumber(val, c.options?.format)}</span>;
-                } else if (c.type === 'currency') {
-                  const { formattedText } = formatCurrency(val, c.options);
-                  rendered = <span className="font-mono font-semibold text-ok">{formattedText}</span>;
-                } else if (c.type === 'select') {
-                  const opt = c.options?.options?.find((o: any) => o.id === val || o.value === val);
-                  rendered = opt ? <Badge label={opt.value} colorId={opt.color} /> : <span>{String(val)}</span>;
-                } else if (c.type === 'boolean') {
-                  rendered = <span className="font-mono">{val ? 'Sí' : 'No'}</span>;
-                } else if (c.type === 'progress') {
+                let rendered: React.ReactNode = <span className="text-ink"><FieldValue column={c} value={val} /></span>;
+                if (c.type === 'progress') {
                   rendered = <ProgressBar value={Number(val)} />;
                 } else if (c.type === 'rating') {
                   rendered = <Rating label="Calificación" value={Number(val)} readOnly />;

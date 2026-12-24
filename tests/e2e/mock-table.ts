@@ -18,6 +18,7 @@ export async function openTable(
   path = '/t/865',
   post?: (route: Route) => Promise<void>,
   columns: Record<string, unknown>[] = fields,
+  rows: Record<string, unknown>[] = [],
 ) {
   await page.route('**/*', async (route) => {
     const request = route.request();
@@ -30,12 +31,16 @@ export async function openTable(
       if (post) return post(route);
       return route.fulfill({ status: 201, json: { id: `nueva-${sent.length}`, order: '0', ...request.postDataJSON() } });
     }
+    if (request.method() === 'PATCH') {
+      sent.push(request.postDataJSON());
+      return route.fulfill({ json: { ...rows[0], ...request.postDataJSON() } });
+    }
     const data: Record<string, unknown> = {
       '/api/v1/auth/me': { role: 'member', name: 'Prueba', email: 'usuario@example.test' },
       '/api/database/tables': [{ id: 'tabla', legacyId: 865, name: 'Pedidos' }],
       '/api/database/tables/865': { id: 'tabla', legacyId: 865, name: 'Pedidos' },
       '/api/database/fields/table/865': columns,
-      '/api/database/rows/table/865': { results: [] },
+      '/api/database/rows/table/865': { results: rows },
     };
     return route.fulfill({ json: data[url.pathname] ?? [], headers: { 'X-Workspace-Role': 'editor' } });
   });
