@@ -229,7 +229,7 @@ export function buildDashboardLink(origin: string, id: string, tab = 1): string 
 
 const FILTER_OPERATORS = ['eq', 'neq', 'in', 'nin', 'gt', 'gte', 'lt', 'lte', 'between', 'like'];
 const DATE_PRESETS = [
-  'today', 'yesterday', 'last_7_days', 'last_30_days', 'this_month', 'last_month', 'this_year', 'last_year', 'custom',
+  'all', 'today', 'yesterday', 'last_7_days', 'last_30_days', 'this_month', 'last_month', 'this_year', 'last_year', 'custom',
 ];
 
 /**

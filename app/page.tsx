@@ -4,6 +4,7 @@ import { dashboardPath, dashboardTab, navigate } from '@/lib/navigation';
 import { gridPath, readFilters, fitsLink } from '@/lib/grid-navigation';
 import { mobileGesture } from '@/lib/mobile-gestures';
 import { MobileRecords, RecordField } from '@/components/grid/mobile-records';
+import { RecordForm } from '@/components/grid/record-form';
 import { decidedTextFields } from '@/lib/decided-text-fields';
 import { QuickNavigation } from '@/components/grid/quick-navigation';
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
@@ -805,6 +806,7 @@ export default function HomePage() {
 
   const [pendingPath, setPendingPath] = useState<string | null>(null);
   const [notice, setNotice] = useState('');
+  const [focusRowId, setFocusRowId] = useState<string | null>(null);
   const dashboardLoading = useDashboardStore(s => s.isLoading);
   const dashboard = useDashboardStore(s => s.activeDashboard);
   const dashboardTabId = useDashboardStore(s => s.activeTabId);
@@ -1088,60 +1090,53 @@ export default function HomePage() {
   };
 
   // 3. Añadir nueva fila
-  const handleAddRow = async (open = false) => {
-    if (!canEdit) return;
+  // Solo se envía lo que la persona escribió o lo que fija el contexto (p. ej. el día del calendario).
+  const handleAddRow = async (
+    values: Record<string, unknown> = {},
+    open = false,
+  ): Promise<{ row: RowData } | { error: string; fieldId?: string }> => {
+    if (!canEdit) return { error: 'No tienes permiso para crear registros.' };
     setSyncStatus('saving');
-    const newPayload: Record<string, any> = {};
-    columns.forEach((c) => {
-      if (c.type === 'number' && c.options?.format === 'percent') {
-        newPayload[c.id] = null;
-      } else if (c.isPrimary) {
-        newPayload[c.id] = `${c.name.toUpperCase().slice(0, 4)}-${Math.floor(100000 + Math.random() * 900000)}`;
-      } else if (c.type === 'currency' || c.type === 'number') {
-        newPayload[c.id] = 1000;
-      } else if (c.type === 'select') {
-        const firstOpt = c.options?.options?.[0]?.id || c.options?.options?.[0]?.value || '';
-        newPayload[c.id] = firstOpt;
-      } else if (c.type === 'progress') {
-        newPayload[c.id] = 10;
-      } else if (c.type === 'rating') {
-        newPayload[c.id] = 4;
-      } else if (c.type === 'date') {
-        newPayload[c.id] = new Date().toISOString().split('T')[0];
-      } else if (c.type === 'boolean') {
-        newPayload[c.id] = false;
-      } else {
-        newPayload[c.id] = '';
-      }
-    });
 
     try {
       const res = await fetch(`/api/database/rows/table/${currentTableId}?user_field_names=true`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(newPayload),
+        body: JSON.stringify(values),
       });
+      const created = await res.json().catch(() => null);
 
-      if (res.ok) {
-        const created = await res.json();
+      if (res.ok && created) {
         const newRow: RowData = {
           id: created.id,
           order: parseFloat(created.order) || rows.length + 1,
           version: created._version ?? 1,
-          data: newPayload,
+          data: Object.fromEntries(columns.map((c) => [c.id, created[c.id] ?? values[c.id] ?? ''])),
           content: created._content ?? '',
         };
         versions.set(newRow.id, newRow.version);
         setRows((prev) => [newRow, ...prev]);
-        if (open) setSelectedRecord(newRow);
+        if (open) void openRecordRef.current(newRow);
         setSyncStatus('saved');
-      } else {
-        setSyncStatus('error');
+        return { row: newRow };
       }
+
+      setSyncStatus('error');
+      return created?.error === 'UNIQUE_FIELD_CONFLICT'
+        ? { error: 'Ya existe un registro con este valor.', fieldId: created.fieldId }
+        : { error: created?.message ?? 'No se pudo crear el registro.' };
     } catch (e) {
       console.error('Error creando fila:', e);
       setSyncStatus('error');
+      return { error: 'No se pudo guardar. Revisa la conexión.' };
     }
+  };
+
+  // Fila en blanco desde la grilla o el calendario: en teléfono se abre; en escritorio recibe el foco.
+  const addBlankRow = async (values: Record<string, unknown> = {}, open = false) => {
+    const result = await handleAddRow(values, open);
+    if ('error' in result) setNotice(result.error);
+    else if (!open) setFocusRowId(result.row.id);
   };
 
   // 4. Eliminar fila (Soft-delete hacia papelera)
@@ -1207,6 +1202,13 @@ export default function HomePage() {
   const processedRows = useMemo(() =>
     queryGrid(rows, columns, { op: filterOp, conditions: filters }, sorts, searchQuery),
   [rows, columns, filterOp, filters, sorts, searchQuery]);
+
+  useEffect(() => {
+    if (focusRowId && activeView === 'grid' && !processedRows.some((r) => r.id === focusRowId)) {
+      setNotice('Fila creada; los filtros actuales la ocultan.');
+      setFocusRowId(null);
+    }
+  }, [focusRowId, activeView, processedRows]);
 
   const renderIcon = (iconName: string, className: string = 'w-3.5 h-3.5') => {
     switch (iconName) {
@@ -2086,7 +2088,7 @@ export default function HomePage() {
           {canEdit && <button
             type="button"
             data-new-record
-            onClick={() => handleAddRow(window.innerWidth < 768)}
+            onClick={() => addBlankRow({}, window.innerWidth < 768)}
             className="max-md:fixed max-md:bottom-[calc(5rem+env(safe-area-inset-bottom))] max-md:right-4 max-md:z-30 flex shrink-0 items-center gap-1.5 px-3 py-1 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-md transition-colors shadow-sm"
           >
             <Plus className="w-3.5 h-3.5" />
@@ -2123,7 +2125,7 @@ export default function HomePage() {
           <>
             {activeView === 'grid' && !processedRows.length && <div className="rounded-xl border border-line bg-surface p-6 text-center text-sm">
               {rows.length ? <><p>No hay registros con estos filtros.</p><button className="text-accent" onClick={() => { setFilters([]); setSearchQuery(''); }}>Limpiar filtros</button></> :
-                <><p>No hay registros.</p>{canEdit && <button className="text-accent" onClick={() => handleAddRow(window.innerWidth < 768)}>Nueva fila</button>}</>}
+                <><p>No hay registros.</p>{canEdit && <button className="text-accent" onClick={() => addBlankRow({}, window.innerWidth < 768)}>Nueva fila</button>}</>}
             </div>}
             {activeView === 'grid' && <>
               {isPhone ? <MobileRecords columns={visibleColumns} rows={processedRows} open={setSelectedRecord} /> :
@@ -2137,7 +2139,9 @@ export default function HomePage() {
                   groupByColumnId={groupByColumnId}
                   onCellChange={canEdit ? handleCellChange : undefined}
                   onRowSelect={(row) => void openRecord(row)}
-                  onAddRow={canEdit ? () => handleAddRow() : undefined}
+                  onAddRow={canEdit ? () => addBlankRow() : undefined}
+                  focusRowId={focusRowId}
+                  onRowFocused={() => setFocusRowId(null)}
                   onFilterByColumn={(colId) => {
                     setFilters((prev) => [
                       ...prev.filter((f) => f.fieldId !== colId),
@@ -2275,7 +2279,7 @@ export default function HomePage() {
                   dateFieldId={dateField}
                   titleFieldId={columns.find(c => c.isPrimary)?.id ?? columns[0]?.id}
                   onSelectRecord={(row) => void openRecord(row)}
-                  onAddRecord={canEdit ? () => handleAddRow() : undefined}
+                  onAddRecord={canEdit ? (day) => addBlankRow(dateField ? { [dateField]: day } : {}, true) : undefined}
                 />
               </div>
             )}
@@ -2288,81 +2292,17 @@ export default function HomePage() {
                     Registro de {metadata.tableName}
                   </h2>
                   <p className="text-xs text-ink-2 mt-1">
-                    Formulario schema-driven con validación de tipos y textos de ayuda.
+                    Solo se guarda lo que escribas; lo demás queda vacío.
                   </p>
                 </div>
 
-                <form
-                  onSubmit={async (e) => {
-                    e.preventDefault();
-                    await handleAddRow();
-                    setActiveView('grid');
-                  }}
-                  className="space-y-4 text-xs"
-                >
-                  {columns.map((col) => {
-                    const helpTexts: Record<string, string> = {
-                      'Código Contenedor': 'Identificador único estándar ISO 6346 (4 letras + 6 dígitos).',
-                      'Estado Embarque': 'Seleccione la fase operativa actual en la cadena logística.',
-                      'Inversión FOB': 'Valor total en dólares americanos sin flete ni seguro.',
-                      'Costo Final Puesto': 'Costo nacionalizado puesto en bodega central.',
-                      'Avance Logístico': 'Porcentaje estimado de completitud de la ruta.',
-                      'Calificación Naviera': 'Puntuación de 1 a 5 estrellas para la empresa de transporte.',
-                      'Fecha Estimada Arribo': 'Fecha tentativa de descarga en puerto de destino.',
-                    };
-
-                    const help = helpTexts[col.name] || `Ingrese el valor para el campo ${col.name}.`;
-
-                    return (
-                      <div key={col.id} className="space-y-1">
-                        <label className="block font-semibold text-ink">
-                          {col.name} {col.isPrimary && <span className="text-danger">*</span>}
-                        </label>
-                        
-                        {col.type === 'select' ? (
-                          <select className="w-full px-3 py-2 rounded-xl border border-line bg-surface-sunken text-xs text-ink outline-none focus:ring-2 focus:ring-accent">
-                            {col.options?.options?.map((o: any) => (
-                              <option key={o.id} value={o.id}>{o.value}</option>
-                            ))}
-                          </select>
-                        ) : col.type === 'date' ? (
-                          <input
-                            type="date"
-                            defaultValue={new Date().toISOString().split('T')[0]}
-                            className="w-full px-3 py-2 rounded-xl border border-line bg-surface-sunken text-xs text-ink outline-none focus:ring-2 focus:ring-accent"
-                          />
-                        ) : col.type === 'number' || col.type === 'currency' ? (
-                          <input
-                            type="number"
-                            placeholder={col.type === 'currency' ? '$ 0.00' : '0'}
-                            className="w-full px-3 py-2 rounded-xl border border-line bg-surface-sunken text-xs text-ink outline-none focus:ring-2 focus:ring-accent"
-                          />
-                        ) : (
-                          <input
-                            type="text"
-                            required={col.isPrimary}
-                            placeholder={`ej. Valor para ${col.name}`}
-                            className="w-full px-3 py-2 rounded-xl border border-line bg-surface-sunken text-xs text-ink outline-none focus:ring-2 focus:ring-accent"
-                          />
-                        )}
-
-                        {/* Texto de Ayuda / Descripción */}
-                        <p className="text-[11px] text-ink-3">
-                          {help}
-                        </p>
-                      </div>
-                    );
-                  })}
-
-                  <div className="pt-2">
-                    {canEdit && <button
-                      type="submit"
-                      className="w-full py-2.5 px-4 bg-accent hover:bg-accent-strong text-white font-semibold rounded-xl shadow-sm transition-colors"
-                    >
-                      Guardar y Crear Registro
-                    </button>}
-                  </div>
-                </form>
+                <RecordForm
+                  key={currentTableId}
+                  columns={columns}
+                  canEdit={canEdit}
+                  create={(values) => handleAddRow(values)}
+                  view={(row) => { setActiveView('grid'); void openRecord(row); }}
+                />
               </div>
             )}
 

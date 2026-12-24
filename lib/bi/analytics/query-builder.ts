@@ -19,7 +19,7 @@ export interface FilterConfig {
 
 export interface DateRangeConfig {
   field: string;
-  preset?: 'today' | 'yesterday' | 'last_7_days' | 'last_30_days' | 'this_month' | 'last_month' | 'this_year' | 'last_year' | 'custom';
+  preset?: 'all' | 'today' | 'yesterday' | 'last_7_days' | 'last_30_days' | 'this_month' | 'last_month' | 'this_year' | 'last_year' | 'custom';
   startDate?: string;
   endDate?: string;
 }
@@ -207,7 +207,7 @@ export class BiQueryBuilder {
 
     effectiveMetrics.forEach((m, idx) => {
       const alias = m.alias || `metric_${idx + 1}`;
-      const safeField = m.field ? `"${m.field.replace(/"/g, '')}"` : '*';
+      const safeField = m.field && m.field !== '*' ? `"${m.field.replace(/"/g, '')}"` : '*';
 
       if (m.timeIntelligence && m.timeIntelligence !== 'none') {
         hasTimeIntelligence = true;
