@@ -120,3 +120,23 @@ body {
     padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
   }
 }
+
+/* Teléfono en horizontal (#97): manda la altura, no el ancho. */
+@media (max-height: 500px) and (max-width: 1023px) {
+  .app-shell .document-tabs { display: none; }
+  .table-head { display: flex; flex-wrap: wrap; align-items: center; border-bottom: 1px solid var(--line); background: var(--surface); }
+  .table-head > .table-picker { flex: 0 1 18rem; min-width: 0; }
+  .table-head > .table-toolbar { display: contents; }
+  .table-toolbar > div { position: relative; z-index: 30; padding: 0 0.75rem; }
+  .table-toolbar > div:first-child { flex: 1 1 0; min-width: 0; z-index: 40; }
+  .table-toolbar > div:last-child { flex: 1 0 100%; }
+  .mobile-nav button { min-height: 44px; font-size: 0; }
+  main.table-main { padding: 0.25rem; }
+  /* La grilla se desplaza dentro de su caja para que los nombres de columna sigan a la vista. */
+  .table-main > div:has(.grid-scroll), .table-main > div > div:has(> .grid-scroll) { height: 100%; }
+  .grid-scroll { flex: 1; min-height: 0; overflow: auto; }
+  .grid-scroll + button { display: none; } /* «Nueva fila» sigue en la barra */
+  .grid-scroll thead th { position: sticky; top: 0; z-index: 20; }
+  .grid-scroll thead th.sticky { z-index: 30; }
+  .grid-scroll tbody td { scroll-margin-top: 2.5rem; }
+}

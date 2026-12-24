@@ -1530,7 +1530,8 @@ export default function HomePage() {
         </div>
       </header>
 
-      <div className="flex min-h-11 items-center gap-2 bg-surface px-3 lg:hidden">
+      <div className="table-head shrink-0">
+      <div className="table-picker flex min-h-11 items-center gap-2 bg-surface px-3 lg:hidden">
         <label className="min-w-0 flex-1">
           <span className="sr-only">Tabla actual</span>
           <select className="w-full min-h-11 truncate bg-surface font-bold text-ink" value={currentTableId}
@@ -2096,6 +2097,7 @@ export default function HomePage() {
           </button>}
         </div>
       </div>
+      </div>
 
       <ViewActions key={savedGrid.selected?.id ?? 'grid'} grid={savedGrid} canEdit={canEdit} close={() => setPanel(null)} />
       {savedGrid.status && <p role="status" className="px-4 py-2 text-sm text-ink">{savedGrid.status}</p>}
@@ -2110,7 +2112,7 @@ export default function HomePage() {
       </div>}
       {notice && <button className="bg-amber-50 text-amber-900 text-sm p-2" onClick={() => setNotice('')}>{notice} · Cerrar</button>}
       {/* Main Content Area */}
-      <main className="flex-1 overflow-auto p-4" onTouchStart={e => startGesture(e, 'records')}
+      <main className="table-main flex-1 overflow-auto p-4" onTouchStart={e => startGesture(e, 'records')}
         onTouchCancel={() => { touchOrigin.current = null; }}
         onTouchEnd={e => { if (endGesture(e, 'records') === 'refresh') void loadData(); }}>
         {isLoading ? (

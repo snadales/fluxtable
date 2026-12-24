@@ -554,7 +554,7 @@ export const DataGrid: React.FC<DataGridProps> = ({
       onKeyDown={handleKeyDown}
       className="flex flex-col border border-line rounded-xl bg-surface shadow-2xs overflow-hidden outline-none select-none"
     >
-      <div className="overflow-x-auto">
+      <div className="grid-scroll overflow-x-auto">
         <table role="grid" aria-label="Registros de la tabla" aria-rowcount={2 + (groupedData ? Object.entries(groupedData).reduce((count, [key, group]) =>
             count + 1 + (collapsedGroups[key] ? 0 : group.length), 0) : rows.length)} aria-colcount={columns.length + 2} className="w-full border-collapse text-left text-xs">
           {/* Header */}

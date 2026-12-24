@@ -59,7 +59,7 @@ export const DocumentTabBar: React.FC<DocumentTabBarProps> = ({
       {tabs.find(tab => tab.id === activeTabId)?.closable &&
         <button aria-label="Cerrar documento" onClick={() => onCloseTab(activeTabId)}><X size={18} /></button>}
     </div>
-    <div className="hidden md:flex h-12 bg-slate-100/90 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 items-center px-2 gap-1 overflow-x-auto no-scrollbar shrink-0 select-none">
+    <div className="document-tabs hidden md:flex h-12 bg-slate-100/90 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 items-center px-2 gap-1 overflow-x-auto no-scrollbar shrink-0 select-none">
       {tabs.map((tab) => {
         const isActive = tab.id === activeTabId;
 
