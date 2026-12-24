@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAuth } from '@/lib/auth/auth-guard';
 import { BiQueryBuilder, BiQueryConfig } from '@/lib/bi/analytics/query-builder';
@@ -10,6 +11,7 @@ import { tableAccess } from '@/lib/auth/database-access';
 import { bindQuery, localRelation, validQueryStructure } from '@/lib/bi/analytics/query-policy';
 import { actorOf, authorizeCard } from '@/lib/auth/dashboard-access';
 import { mergeSharedQueryConfig } from '@/lib/auth/dashboard-permissions';
+import { resolveSystemFields, usesSystemFields } from '@/lib/bi/system-fields';
 
 export async function POST(req: NextRequest) {
   const auth = await requireAuth(req);
@@ -52,6 +54,7 @@ export async function POST(req: NextRequest) {
       if (!validQueryStructure(body.queryConfig)) {
         return NextResponse.json({ error: 'INVALID_QUERY_CONFIG' }, { status: 400 });
       }
+      let queryConfig = body.queryConfig;
       if (sourceType === 'local_baserow') {
         const relation = localRelation(body.queryConfig.tableOrView);
         if (!relation) return NextResponse.json({ error: 'FORBIDDEN' }, { status: 403 });
@@ -66,8 +69,13 @@ export async function POST(req: NextRequest) {
           const access = await tableAccess(auth.user, matches[0].id, 'viewer');
           if (!access.authenticated) return access.response;
         }
+        if (usesSystemFields(queryConfig)) {
+          const { rows: found } = await db.execute(sql`SELECT column_name FROM information_schema.columns
+            WHERE table_schema = ${relation.namespace} AND table_name = ${relation.name}`);
+          queryConfig = resolveSystemFields(queryConfig, new Set(found.map(c => String(c.column_name))));
+        }
       }
-      const built = BiQueryBuilder.buildQuery(body.queryConfig as BiQueryConfig);
+      const built = BiQueryBuilder.buildQuery(queryConfig as BiQueryConfig);
       targetSql = built.sql;
       targetParams = built.params;
     } else if (body.rawSql) {
@@ -144,10 +152,29 @@ export async function POST(req: NextRequest) {
         source: sourceType,
       },
     });
-  } catch (err: any) {
-    return NextResponse.json(
-      { error: 'QUERY_EXECUTION_ERROR', message: err.message },
-      { status: 500 }
-    );
+  } catch (err) {
+    return queryError(err);
   }
+}
+
+// El detalle (SQL, mensaje de la base) queda solo en el registro del servidor.
+function queryError(err: unknown) {
+  const error = err as { code?: string; message?: string; cause?: { code?: string; message?: string } };
+  // 42703 = undefined_column en PostgreSQL; Drizzle deja el error original en `cause`.
+  if ((error.cause?.code ?? error.code) === '42703') {
+    const found = /column (?:"([^"]+)"|(\S+)) does not exist/.exec(error.cause?.message ?? error.message ?? '');
+    const field = found?.[1] ?? found?.[2];
+    if (field) {
+      return NextResponse.json(
+        { error: 'UNKNOWN_FIELD', field, message: `El campo «${field}» no existe en la fuente de datos` },
+        { status: 400 }
+      );
+    }
+  }
+  const requestId = randomUUID();
+  console.error(`[bi/query] ${requestId}`, err);
+  return NextResponse.json(
+    { error: 'QUERY_EXECUTION_ERROR', message: `No se pudo ejecutar la consulta (solicitud ${requestId})`, requestId },
+    { status: 500 }
+  );
 }

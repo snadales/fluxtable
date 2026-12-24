@@ -98,7 +98,7 @@ export async function authenticateRequest(req: NextRequest): Promise<AuthContext
               workspaceId: foundToken.workspaceId,
               name: foundToken.name,
               permissions: foundToken.permissions,
-              agentClient: foundToken.agentClient,
+              agentClient: foundToken.agentClient ?? undefined,
             },
           };
         }
