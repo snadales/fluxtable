@@ -2,6 +2,13 @@
 
 ---
 
+## [2026-12-24] Tablero Kanban con los campos de la tabla (snadales/fluxtable#98)
+
+- La tarjeta muestra el campo principal («Sin nombre» si está vacío) y hasta cuatro campos visibles con valor; la columna, su nombre y la cantidad de registros. Se quitan los campos fijos de importaciones y el «Total FOB».
+- Los registros sin opción van a «Sin asignar». Cada tarjeta se mueve con «Mover a…» (teclado y toque) además de arrastrar.
+
+---
+
 ## [2026-12-24] Diálogo modal común (snadales/fluxtable#90)
 
 - Nuevo `components/ui/dialog.tsx` sobre `<dialog>`: el foco entra y queda dentro, Escape y el clic afuera cierran, el foco vuelve a quien lo abrió y, con cambios sin guardar, pide confirmación. En teléfono ocupa la pantalla y respeta las zonas seguras.

@@ -54,6 +54,7 @@ import {
   Webhook, History, Layers, MoreHorizontal, MessageSquare
 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
+import { KanbanView } from '@/components/views/kanban-view';
 import { ProgressBar } from '@/components/ui/progress-bar';
 import { Rating } from '@/components/ui/rating';
 import { formatCurrency, formatDate, formatNumber } from '@/lib/formatters';
@@ -2182,91 +2183,15 @@ export default function HomePage() {
 
             {/* VISTA KANBAN CON DRAG & DROP (Issue #27) */}
             {activeView === 'kanban' && (
-              <div className="flex gap-4 overflow-x-auto pb-4 h-full select-none">
-                {columns
-                  .find((c) => c.id === stackField)
-                  ?.options?.options?.map((opt: any) => {
-                    const columnRows = processedRows.filter((r) => stackField && r.data[stackField] === opt.id);
-                    const totalFob = columnRows.reduce((acc, r) => acc + (Number(r.data['Inversión FOB']) || 0), 0);
-
-                    return (
-                      <div
-                        key={opt.id}
-                        onDragOver={(e) => {
-                          e.preventDefault();
-                          e.dataTransfer.dropEffect = 'move';
-                        }}
-                        onDrop={(e) => {
-                          e.preventDefault();
-                          const rowId = e.dataTransfer.getData('text/plain');
-                          if (rowId) {
-                            if (stackField && canEdit) handleCellChange(rowId, stackField, opt.id);
-                          }
-                        }}
-                        className="w-72 shrink-0 flex flex-col bg-surface border border-line rounded-2xl p-3 shadow-2xs"
-                      >
-                        {/* Header de Columna Kanban */}
-                        <div className="flex items-center justify-between mb-3 px-1">
-                          <Badge label={opt.value} colorId={opt.color} />
-                          <span className="text-xs font-mono font-semibold text-ink-3">
-                            {columnRows.length}
-                          </span>
-                        </div>
-
-                        {/* Tarjetas Drag & Drop */}
-                        <div className="flex-1 space-y-2.5 overflow-y-auto">
-                          {columnRows.map((r) => (
-                            <div
-                              key={r.id}
-                              draggable={canEdit}
-                              onDragStart={(e) => {
-                                e.dataTransfer.setData('text/plain', r.id);
-                                e.dataTransfer.effectAllowed = 'move';
-                              }}
-                              onClick={() => void openRecord(r)}
-                              className="p-3 bg-surface rounded-xl border border-line shadow-2xs hover:shadow-md hover:border-accent transition-all cursor-grab active:cursor-grabbing space-y-2"
-                            >
-                              <div className="flex items-center justify-between">
-                                <span className="font-mono text-xs font-bold text-ink">
-                                  {r.data['Código Contenedor']}
-                                </span>
-                                <Rating value={Number(r.data['Calificación Naviera'])} readOnly />
-                              </div>
-
-                              <div className="flex items-center justify-between text-xs font-mono">
-                                <span className="text-ink-3">Inversión FOB:</span>
-                                <span className="font-semibold text-ok">
-                                  {formatCurrency(r.data['Inversión FOB'], { currencySymbol: 'US$', precision: 2 }).formattedText}
-                                </span>
-                              </div>
-
-                              <div>
-                                <div className="flex justify-between text-[11px] text-ink-3 mb-1">
-                                  <span>Avance:</span>
-                                  <span>{r.data['Avance Logístico']}%</span>
-                                </div>
-                                <ProgressBar value={Number(r.data['Avance Logístico'])} showText={false} />
-                              </div>
-
-                              <div className="pt-1 border-t border-line flex justify-between text-[11px] text-ink-3">
-                                <span>Arribo:</span>
-                                <span className="font-mono">{formatDate(r.data['Fecha Estimada Arribo'])}</span>
-                              </div>
-                            </div>
-                          ))}
-                        </div>
-
-                        {/* Footer de Totales por Columna */}
-                        <div className="mt-3 pt-2.5 border-t border-line flex justify-between text-xs font-mono text-ink-3 px-1">
-                          <span>Total FOB:</span>
-                          <span className="font-bold text-ink">
-                            {formatCurrency(totalFob, { currencySymbol: 'US$', precision: 0 }).formattedText}
-                          </span>
-                        </div>
-                      </div>
-                    );
-                  })}
-              </div>
+              <KanbanView
+                columns={columns}
+                visibleColumns={visibleColumns}
+                rows={processedRows}
+                stackFieldId={stackField}
+                canEdit={canEdit}
+                onOpen={(row) => void openRecord(row)}
+                onMove={(rowId, fieldId, optionId) => void handleCellChange(rowId, fieldId, optionId)}
+              />
             )}
 
             {/* VISTA CALENDARIO MULTIESCALA (Issue #27) */}
