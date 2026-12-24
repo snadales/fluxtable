@@ -2,6 +2,13 @@
 
 ---
 
+## [2026-12-24] Diálogo modal común (snadales/fluxtable#90)
+
+- Nuevo `components/ui/dialog.tsx` sobre `<dialog>`: el foco entra y queda dentro, Escape y el clic afuera cierran, el foco vuelve a quien lo abrió y, con cambios sin guardar, pide confirmación. En teléfono ocupa la pantalla y respeta las zonas seguras.
+- «Nueva Tarjeta / Reporte» usa ese diálogo y sus campos quedan nombrados.
+
+---
+
 ## [2026-12-24] Exportación CSV uniforme (snadales/fluxtable#121)
 
 - La app, los enlaces públicos y la descarga de valores incompatibles arman el archivo igual: separador `;`, UTF-8 con BOM y fin de línea CRLF. El CSV público usaba `,`.
