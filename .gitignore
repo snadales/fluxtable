@@ -37,3 +37,9 @@ backups/
 # Artefactos de Playwright
 /test-results/
 /playwright-report/
+
+# Informes de la CI y de pruebas de mutación
+/test-results-ci/
+/reports/
+/.stryker-tmp/
+sbom.cdx.json

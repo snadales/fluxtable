@@ -36,7 +36,7 @@ const query = z.object({
   filters: z.array(filter).max(50).default([]),
   dateRange: z.object({
     field: column, startDate: z.string().optional(), endDate: z.string().optional(),
-    preset: z.enum(['today', 'yesterday', 'last_7_days', 'last_30_days', 'this_month', 'last_month', 'this_year', 'custom']),
+    preset: z.enum(['all', 'today', 'yesterday', 'last_7_days', 'last_30_days', 'this_month', 'last_month', 'this_year', 'custom']),
   }).strict().refine(d => d.preset !== 'custom' || d.startDate || d.endDate).optional(),
   sort: z.array(z.object({ field: column, direction: z.enum(['asc', 'desc']) }).strict()).max(20).optional(),
   limit: z.number().int().positive().optional(), offset: z.number().int().nonnegative().optional(),

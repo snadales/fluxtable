@@ -128,7 +128,7 @@ export async function PATCH(req: NextRequest, context: RouteContext) {
         }
         const changes: Record<string, unknown> = {};
         for (const [key, value] of Object.entries(item)) {
-          if (['id', 'order', 'version', 'expected_version', 'textos_vistos'].includes(key)) continue;
+          if (['id', 'order', 'version', 'expected_version', 'textos_vistos', '_content', '_version'].includes(key)) continue;
           changes[(Object.hasOwn(nameToIdMap, key) ? nameToIdMap[key] : key)] = value;
         }
         const denied = applyRecordPolicy(tableFields, actor, changes, current.data) ??
