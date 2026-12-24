@@ -47,9 +47,9 @@ for (const width of [390, 820, 1280]) {
     } else {
       const grid = page.getByRole('grid', { name: 'Registros de la tabla' });
       await expect(grid).toBeVisible();
-      await grid.getByRole('gridcell', { name: 'María' }).focus();
+      await grid.getByRole('gridcell', { name: 'María', exact: true }).focus();
       await page.keyboard.press('Tab');
-      await expect(grid.getByRole('gridcell', { name: 'María' })).not.toBeFocused();
+      await expect(grid.getByRole('gridcell', { name: 'María', exact: true })).not.toBeFocused();
     }
     const filter = page.getByRole('button', { name: 'Filtro', exact: true });
     if (width <= 820) {

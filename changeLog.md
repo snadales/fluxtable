@@ -2,6 +2,13 @@
 
 ---
 
+## [2026-12-24] Botones, selectores y calificación con nombre (snadales/fluxtable#92)
+
+- La calificación es un solo control por celda: anuncia «Calificación de …, 3 de 5» y se cambia con flechas, Inicio y Fin, además de tocar una estrella.
+- Se nombran los botones de la barra lateral y del inicio y el filtro por tipo; «Abrir registro» incluye el dato de la fila. `IconButton` exige el nombre por tipo.
+
+---
+
 ## [2026-12-24] Paneles y modales accesibles (snadales/fluxtable#91)
 
 - Auditoría, comentarios, papelera, miembros, respaldos, webhooks, semáforo, tokens, ajustes de la base, ficha de indicador, nuevo dashboard, carpeta y módulo usan el diálogo común: foco atrapado, Escape, retorno del foco y aviso si hay cambios sin guardar.

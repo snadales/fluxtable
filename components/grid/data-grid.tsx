@@ -432,6 +432,7 @@ export const DataGrid: React.FC<DataGridProps> = ({
       case 'rating':
         return (
           <Rating
+            label={`Calificación de ${String(row.data[columns[0]?.id] || `registro`)}`}
             value={Number(rawValue)}
             readOnly={!onCellChange}
             onChange={(val) => onCellChange?.(row.id, col.id, val)}
@@ -496,7 +497,7 @@ export const DataGrid: React.FC<DataGridProps> = ({
           {onRowSelect ? (
             <button
               type="button"
-              aria-label={`Abrir registro ${rowIdx + 1}`}
+              aria-label={[`Abrir registro ${rowIdx + 1}`, row.data[columns[0]?.id]].filter(Boolean).join(': ')}
               title="Abrir registro"
               onClick={() => onRowSelect(row)}
               className="flex w-full items-center justify-center gap-0.5 rounded hover:text-accent"

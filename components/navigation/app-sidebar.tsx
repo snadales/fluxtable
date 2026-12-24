@@ -1,5 +1,6 @@
 'use client';
 
+import { IconButton } from '@/components/ui/icon-button';
 import React, { useState } from 'react';
 import {
   Search,
@@ -431,8 +432,9 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
                     }}
                   >
                     <div className="flex items-center gap-2 truncate min-w-0 flex-1">
-                      <button
-                        type="button"
+                      <IconButton
+                        label={`${isExpanded ? 'Contraer' : 'Expandir'} módulo ${b.name}`}
+                        aria-expanded={!!isExpanded}
                         onClick={(e) => toggleBaseExpand(b.id, e)}
                         className="p-0.5 rounded text-ink-3 hover:text-ink transition-colors shrink-0"
                       >
@@ -441,14 +443,14 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
                         ) : (
                           <ChevronRight className="w-3 h-3" />
                         )}
-                      </button>
+                      </IconButton>
                       <Folder className="w-3.5 h-3.5 text-accent shrink-0" />
                       <span className="truncate">{b.name}</span>
                     </div>
 
                     {/* Botón 3 puntos del Módulo */}
-                    <button
-                      type="button"
+                    <IconButton
+                      label={`Opciones del módulo ${b.name}`}
                       onClick={(e) => {
                         e.stopPropagation();
                         setActiveMenuBaseId(activeMenuBaseId === b.id ? null : b.id);
@@ -456,7 +458,7 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
                       className="p-1 rounded-md text-ink-3 hover:text-ink hover:bg-surface-sunken opacity-0 group-hover:opacity-100 transition-opacity"
                     >
                       <MoreHorizontal className="w-3.5 h-3.5" />
-                    </button>
+                    </IconButton>
 
                     {/* Menú Contextual de 3 puntos (Print 2) */}
                     {activeMenuBaseId === b.id && (

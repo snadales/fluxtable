@@ -2334,7 +2334,7 @@ export default function HomePage() {
                 } else if (c.type === 'progress') {
                   rendered = <ProgressBar value={Number(val)} />;
                 } else if (c.type === 'rating') {
-                  rendered = <Rating value={Number(val)} readOnly />;
+                  rendered = <Rating label="Calificación" value={Number(val)} readOnly />;
                 } else if (isWebUrl(val)) {
                   rendered = (
                     <a href={String(val).trim()} target="_blank" rel="noopener noreferrer" className="text-accent hover:underline break-all">
