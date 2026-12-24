@@ -26,7 +26,8 @@ async function migrateDatabase() {
 
 migrateDatabase().catch((error) => {
   // Los detalles de PostgreSQL pueden incluir valores de las filas.
-  const code = /^[0-9A-Z]{5}$/.test(error.code ?? '') ? ` (SQLSTATE ${error.code})` : '';
+  const sqlState = error.cause?.code ?? error.code;
+  const code = /^[0-9A-Z]{5}$/.test(sqlState ?? '') ? ` (SQLSTATE ${sqlState})` : '';
   console.error(`[FluxTable] Falló la migración${code}. Se detuvo el arranque.`);
   process.exitCode = 1;
 });
