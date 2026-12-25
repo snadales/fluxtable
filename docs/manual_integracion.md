@@ -185,7 +185,7 @@ FluxTable incluye pools de conexión gestionados en `lib/bi/analytics/pool-manag
 | :--- | :--- | :--- | :--- | :--- |
 | **Odoo ERP** | PostgreSQL | `odoo20_db` | 5432 | `op://IA/FluxTable/bi_odoo_ro_password` |
 | **Voz Service** | PostgreSQL | `voz-db` | 5432 | `op://IA/FluxTable/bi_voz_ro_password` |
-| **Pimcore PIM** | MariaDB | `pimcore-db-1` | 3306 | `op://IA/FluxTable/bi_pimcore_ro_password` |
+| **Pimcore PIM** | MariaDB | `pim.lan` (TLS, `PIMCORE_DB_SSL_CA`) | 3306 | `op://IA/FluxTable/bi_pimcore_ro_password` |
 
 *Nota de Seguridad:* Todas las conexiones externas utilizan usuarios dedicados con privilegios exclusivos `SELECT` sobre esquemas específicos, imposibilitando cualquier alteración en las bases de datos de producción.
 

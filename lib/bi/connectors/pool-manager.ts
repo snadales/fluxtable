@@ -1,5 +1,17 @@
+import { readFileSync } from 'node:fs';
 import { Pool as PgPool } from 'pg';
 import mysql, { Pool as MysqlPool } from 'mysql2/promise';
+
+/**
+ * Opciones TLS para la conexión a MariaDB de Pimcore (snadales/YarkenSystem#1608).
+ * Si PIMCORE_DB_SSL_CA apunta a un certificado, la conexión exige TLS y verifica servidor y nombre.
+ * Sin la variable no se usa TLS (compatibilidad con el despliegue anterior en la red Docker).
+ */
+export function pimcoreSslOptions(env: Record<string, string | undefined> = process.env): { ca: string; rejectUnauthorized: true } | undefined {
+  const ruta = env.PIMCORE_DB_SSL_CA;
+  if (!ruta) return undefined;
+  return { ca: readFileSync(ruta, 'utf8'), rejectUnauthorized: true };
+}
 
 export type BiSourceType = 'local_baserow' | 'odoo_ro' | 'voz_ro' | 'pimcore_ro';
 
@@ -121,6 +133,7 @@ class BiPoolManager {
         connectionLimit: 2,
         queueLimit: 10,
         connectTimeout: 5000,
+        ssl: pimcoreSslOptions(),
       });
     }
     return this.pimcorePool;
