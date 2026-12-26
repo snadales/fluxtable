@@ -185,6 +185,18 @@ body {
   .grid-scroll tbody td { scroll-margin-top: 2.5rem; }
 }
 
+/* Dashboard en teléfono horizontal (#187): las cabeceras no pueden dejar las tarjetas sin alto. */
+@media (max-height: 500px) and (max-width: 1023px) {
+  .analytics-head { display: none; } /* el riel lateral ya navega */
+  /* Se desplaza el dashboard completo, no solo la rejilla: la barra superior sale de la vista. */
+  .dashboard-view { overflow-y: auto; }
+  .dashboard-view > main { flex: none; overflow: visible; }
+  .dashboard-head { flex-wrap: nowrap; overflow-x: auto; padding-block: 0.25rem; }
+  .dashboard-head > * { flex: 0 0 auto; flex-wrap: nowrap; white-space: nowrap; }
+  .dashboard-head p { display: none; }
+  .dashboard-view > main > .grid { grid-template-columns: minmax(0, 1fr); } /* con dos columnas el título desaparece */
+}
+
 /* Áreas sensibles (#101, WCAG 2.5.8): 24 px como mínimo y 44 px en las acciones principales con puntero táctil. */
 :where(button, [role='slider'], select) { min-height: 24px; }
 :where(button, [role='slider']) { min-width: 24px; }
