@@ -84,6 +84,7 @@ beforeAll(async () => {
     ...[
       { ...config, rawSql: 'SELECT 1' }, { tableOrView: 'public.users' },
       { tableOrView: 'bi_views.tbl_ajena_' + another.id.slice(0, 8) },
+      { ...config, tableOrView: `(SELECT * FROM ${config.tableOrView}) AS s` },
       { ...config, dimensions: [{ field: 'clave' }] },
       { ...config, metrics: [{ aggregation: 'count', alias: 'mal"formado' }] },
       { ...config, filters: [{ field: 'canal', operator: 'in', value: [] }] },
@@ -156,7 +157,7 @@ it('excluye fuentes externas, SQL libre, filtros incompletos, campos sensibles y
   const { cards, excluded } = await (await request('GET')).json();
   expect(cards.map((c: { id: string }) => c.id)).toEqual([local, fixed]);
   expect(cards[0].table).toBe('Ventas');
-  expect(excluded).toBe(9);
+  expect(excluded).toBe(10);
   const revision = cards[0].revision;
   expect((await request('POST', { cards: [{ id: foreign, revision }] })).status).toBe(409);
   for (const body of [{}, { cards: [] }, { cards: [{ id: local, revision }], rawSql: '' }]) {

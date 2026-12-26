@@ -11,8 +11,10 @@ import { and, eq, isNull } from 'drizzle-orm';
 import { optionLabels } from '@/lib/bi/option-labels';
 import { BiViewsGenerator } from '@/lib/bi/generators/views-generator';
 import { hasRole } from '@/lib/auth/database-access';
-import { denyRelation } from '@/lib/auth/relation-access';
-import { bindQuery, localRelation, validQueryStructure } from '@/lib/bi/analytics/query-policy';
+import { cardRelationInWorkspace, denyRelation } from '@/lib/auth/relation-access';
+import { bindQuery, isRelationName, localRelation, validCardQuery, validQueryStructure, validSubqueryStructure } from '@/lib/bi/analytics/query-policy';
+import { parseStoredSubquery } from '@/lib/bi/analytics/stored-subquery';
+import { MAX_ROWS, runStoredSubquery, subqueryColumns, subqueryWithinWorkspace } from '@/lib/bi/analytics/stored-subquery-runner';
 import { actorOf, authorizeCard, forbidden, workspaceIdsFor } from '@/lib/auth/dashboard-access';
 import { mergeSharedQueryConfig } from '@/lib/auth/dashboard-permissions';
 import { resolveSystemFields, usesSystemFields } from '@/lib/bi/system-fields';
@@ -41,9 +43,18 @@ export async function POST(req: NextRequest) {
         { status: 403 }
       );
     }
-    if (body.cardId && !isSuperadmin) {
+    // #191: el origen SQL de una tarjeta se toma siempre de la base, también para editores y superadmin.
+    let storedSource: string | null = null;
+    let cardWorkspaceId: string | undefined;
+    const clientSendsSql = body.queryConfig?.tableOrView !== undefined && !isRelationName(body.queryConfig.tableOrView);
+    if (body.cardId && (!isSuperadmin || clientSendsSql)) {
       const access = await authorizeCard(actor, String(body.cardId), 'view');
       if (!access.ok) return access.response;
+      // Se comprueba también al ejecutar: que esté guardada no la hace confiable.
+      if (!validCardQuery(access.card.queryConfigJson)) {
+        return NextResponse.json({ error: 'INVALID_QUERY_CONFIG' }, { status: 400 });
+      }
+      cardWorkspaceId = access.workspaceId;
       if (!access.workspaceRole || !hasRole(access.workspaceRole, 'editor')) {
         storedQuery = true;
         body.sourceType = access.card.sourceType || 'local_baserow';
@@ -52,6 +63,13 @@ export async function POST(req: NextRequest) {
         if (actor.isApiToken && body.sourceType !== 'local_baserow' && actor.permissions?.tables !== 'all') {
           return forbidden('El token no alcanza esta fuente de datos');
         }
+      }
+      const storedConfig = access.card.queryConfigJson;
+      const table = storedConfig.tableOrView;
+      if (table && !isRelationName(table) && (body.queryConfig || storedQuery)) {
+        if (!storedQuery) body.queryConfig = mergeSharedQueryConfig(storedConfig, body.queryConfig);
+        body.sourceType = access.card.sourceType || 'local_baserow';
+        storedSource = table;
       }
     }
     if (!body.cardId && !isSuperadmin) {
@@ -71,15 +89,37 @@ export async function POST(req: NextRequest) {
 
     let targetSql = '';
     let targetParams: any[] = [];
+    let runsStoredSubquery = false;
 
     if (body.queryConfig) {
-      if (!validQueryStructure(body.queryConfig)) {
+      const subquery = storedSource && sourceType === 'local_baserow' ? parseStoredSubquery(storedSource) : null;
+      if (subquery ? !validSubqueryStructure(body.queryConfig) : !validQueryStructure(body.queryConfig)) {
         return NextResponse.json({ error: 'INVALID_QUERY_CONFIG' }, { status: 400 });
       }
       let queryConfig = body.queryConfig;
-      if (sourceType === 'local_baserow') {
+      if (subquery) {
+        if (!cardWorkspaceId || !(await subqueryWithinWorkspace(subquery, cardWorkspaceId))) {
+          return forbidden('La consulta guardada usa datos fuera del workspace de la tarjeta');
+        }
+        if (actor.isApiToken) {
+          for (const name of subquery.views) {
+            const denied = await denyRelation(auth.user, { namespace: 'bi_views', name });
+            if (denied) return denied;
+          }
+        }
+        if (usesSystemFields(queryConfig)) {
+          queryConfig = resolveSystemFields(queryConfig, await subqueryColumns(queryConfig.tableOrView));
+        }
+        const limit = Number(queryConfig.limit);
+        queryConfig = { ...queryConfig, limit: limit > 0 && limit <= MAX_ROWS ? Math.ceil(limit) : MAX_ROWS + 1 };
+        runsStoredSubquery = true;
+      } else if (sourceType === 'local_baserow') {
         const relation = localRelation(body.queryConfig.tableOrView);
         if (!relation) return NextResponse.json({ error: 'FORBIDDEN' }, { status: 403 });
+        // El dashboard autoriza a leer los datos de su workspace, no los de otro.
+        if (storedQuery && !(await cardRelationInWorkspace(relation, cardWorkspaceId))) {
+          return forbidden('La consulta guardada usa datos fuera del workspace de la tarjeta');
+        }
         // Quien usa la consulta guardada sin ser token ya quedó autorizado por el dashboard.
         if (!storedQuery || actor.isApiToken) {
           const denied = await denyRelation(auth.user, relation);
@@ -104,9 +144,11 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // 0. Blindaje Defensivo Global: Solo lectura estricta para todo tipo de fuente
+    // 0. Blindaje Defensivo Global: Solo lectura estricta para todo tipo de fuente. Una subconsulta guardada
+    // ya pasó una lista de lo permitido y corre en una transacción de solo lectura: ahí `replace(…)` o un
+    // literal 'create' son legítimos (#191).
     const forbiddenMutation = /\b(INSERT|UPDATE|DELETE|DROP|ALTER|TRUNCATE|GRANT|REVOKE|EXEC|CREATE|REPLACE)\b/i;
-    if (forbiddenMutation.test(targetSql)) {
+    if (!runsStoredSubquery && forbiddenMutation.test(targetSql)) {
       return NextResponse.json(
         { error: 'FORBIDDEN_MUTATION', message: 'CONSULTA_BLOQUEADA: Solo se permiten consultas SELECT de lectura analítica' },
         { status: 403 }
@@ -114,7 +156,7 @@ export async function POST(req: NextRequest) {
     }
 
     // Los datos conservan el identificador (filtros cruzados); las etiquetas viajan aparte.
-    const labels = sourceType === 'local_baserow' && body.queryConfig ? await dimensionLabels(body.queryConfig) : undefined;
+    const labels = sourceType === 'local_baserow' && body.queryConfig && !runsStoredSubquery ? await dimensionLabels(body.queryConfig) : undefined;
 
     // 1. Revisar Caché
     const cacheKey = biCacheManager.generateKey(sourceType, targetSql, targetParams, body.filters);
@@ -129,6 +171,7 @@ export async function POST(req: NextRequest) {
             durationMs: 1,
             cached: true,
             rowCount: cached.data.length,
+            ...(cached.truncated ? { truncated: true } : {}),
             source: sourceType,
           },
         });
@@ -139,10 +182,16 @@ export async function POST(req: NextRequest) {
     const start = Date.now();
     let rows: any[] = [];
     let columns: string[] = [];
+    let truncated = false;
 
     if (sourceType === 'local_baserow') {
-      const result = await db.execute(bindQuery(targetSql, targetParams));
+      const statement = bindQuery(targetSql, targetParams);
+      const result = runsStoredSubquery ? await runStoredSubquery(statement) : await db.execute(statement);
       rows = result.rows;
+      if (runsStoredSubquery && rows.length > MAX_ROWS) {
+        rows = rows.slice(0, MAX_ROWS);
+        truncated = true;
+      }
 
       if (rows.length > 0) {
         columns = Object.keys(rows[0]);
@@ -159,7 +208,7 @@ export async function POST(req: NextRequest) {
 
     // 3. Guardar en Caché
     if (useCache) {
-      biCacheManager.set(cacheKey, { data: rows, columns, durationMs }, cacheTtlMs);
+      biCacheManager.set(cacheKey, { data: rows, columns, durationMs, truncated }, cacheTtlMs);
     }
 
     return NextResponse.json({
@@ -170,6 +219,7 @@ export async function POST(req: NextRequest) {
         durationMs,
         cached: false,
         rowCount: rows.length,
+        ...(truncated ? { truncated } : {}),
         source: sourceType,
       },
     });

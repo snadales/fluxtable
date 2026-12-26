@@ -3,7 +3,7 @@
  * Las reglas viven en `dashboard-permissions.ts` (puras).
  */
 import { NextResponse } from 'next/server';
-import { and, asc, eq, inArray, isNull, or } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, or, sql } from 'drizzle-orm';
 import { db } from '@/db';
 import { hasRole, isUuid, type WorkspaceRole } from './database-access';
 import { biDashboards, biCards, biFolders, dashboardShares, workspaceMembers, workspaces } from '@/db/schema';
@@ -157,15 +157,22 @@ export async function authorizeDashboard(
 
 /** Igual que `authorizeDashboard` pero a partir de una tarjeta. Tarjetas sin dashboard: solo superadmin. */
 export async function authorizeCard(actor: Actor, cardId: string, need: 'view' | 'edit') {
-  const card = UUID_RE.test(String(cardId || ''))
-    ? await db.query.biCards.findFirst({ where: eq(biCards.id, cardId) })
+  const found = UUID_RE.test(String(cardId || ''))
+    ? await db.query.biCards.findFirst({
+        where: eq(biCards.id, cardId),
+        extras: { queryKind: sql<string>`jsonb_typeof(${biCards.queryConfigJson})`.as('query_kind') },
+      })
     : undefined;
-  if (!card) {
+  if (!found) {
     return {
       ok: false as const,
       response: NextResponse.json({ error: 'NOT_FOUND', message: 'Tarjeta no encontrada' }, { status: 404 }),
     };
   }
+  // Drizzle convierte en objeto un texto guardado como JSON: aquí se conserva como texto para que
+  // ninguna comprobación lo tome por una consulta válida (#191).
+  const { queryKind, ...row } = found;
+  const card = queryKind === 'object' ? row : { ...row, queryConfigJson: JSON.stringify(row.queryConfigJson) as unknown as typeof row.queryConfigJson };
   if (!card.dashboardId) {
     if (actor.isApiToken || actor.role !== 'superadmin') {
       return {
@@ -173,7 +180,7 @@ export async function authorizeCard(actor: Actor, cardId: string, need: 'view' |
         response: NextResponse.json({ error: 'NOT_FOUND', message: 'Tarjeta no encontrada' }, { status: 404 }),
       };
     }
-    return { ok: true as const, card, workspaceRole: 'owner' as WorkspaceRole | null };
+    return { ok: true as const, card, workspaceId: undefined, workspaceRole: 'owner' as WorkspaceRole | null };
   }
   const auth = await authorizeDashboard(actor, card.dashboardId, need);
   if (!auth.ok) {
@@ -185,7 +192,7 @@ export async function authorizeCard(actor: Actor, cardId: string, need: 'view' |
     }
     return auth;
   }
-  return { ok: true as const, card, caps: auth.caps, workspaceRole: auth.workspaceRole };
+  return { ok: true as const, card, workspaceId: auth.dashboard.workspaceId as string | undefined, caps: auth.caps, workspaceRole: auth.workspaceRole };
 }
 
 export async function countOwners(dashboardId: string): Promise<number> {
