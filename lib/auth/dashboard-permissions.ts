@@ -7,14 +7,19 @@
  * - colaborador  → lo anterior + comparte con otros, solo como lector.
  * - propietario  → edita el dashboard y administra todos sus accesos.
  *
- * Roles globales (users.role):
- * - superadmin   → todo en todos los dashboards.
- * - member       → como antes de #54: ve y edita todos los dashboards. Administra accesos solo si
- *                  además tiene share de colaborador/propietario en ese dashboard.
- * - api_token    → como antes de #54 (ve y edita); nunca administra accesos.
- * - shared       → «lector de compartidos»: solo los dashboards compartidos con su correo.
- * - pending      → sin acceso.
+ * Reglas por workspace (snadales/fluxtable#120). El acceso es la unión del rol en el workspace del
+ * dashboard y del share:
+ * - superadmin        → todo en todos los dashboards.
+ * - owner | admin     → ver, editar, borrar y compartir los dashboards de su workspace.
+ * - editor            → ver y editar.
+ * - viewer            → solo ver.
+ * - share             → lo indicado arriba; editar solo como propietario; nunca borrar.
+ * - api_token         → solo su workspace: `read` ve; `read_write` sobre todas las tablas edita;
+ *                       borrar exige además `permissions.delete`; nunca comparte.
+ * - pending, o sin pertenencia ni share → sin acceso.
  */
+
+import type { WorkspaceRole } from './database-access';
 
 export const SHARE_ROLES = ['lector', 'colaborador', 'propietario'] as const;
 export type ShareRole = (typeof SHARE_ROLES)[number];
@@ -32,6 +37,9 @@ export interface Actor {
   email: string;
   role: string;
   isApiToken: boolean;
+  /** Solo tokens API: workspace y permisos del token. */
+  workspaceId?: string;
+  permissions?: Record<string, unknown>;
 }
 
 export interface DashboardCapabilities {
@@ -85,63 +93,55 @@ function shareCaps(shareRole: ShareRole | null) {
   };
 }
 
-/** Capacidades de un actor sobre un dashboard concreto, dado su share (si lo tiene). */
-export function computeCapabilities(actor: Actor, shareRole: ShareRole | null): DashboardCapabilities {
+/**
+ * Capacidades de un actor sobre un dashboard concreto, dados su share y su rol en el workspace del
+ * dashboard (`null` = sin pertenencia). Para tokens API el rol ya refleja el alcance del token.
+ */
+export function computeCapabilities(
+  actor: Actor,
+  shareRole: ShareRole | null,
+  workspaceRole: WorkspaceRole | null
+): DashboardCapabilities {
   if (actor.isApiToken || actor.role === 'api_token') {
+    if (!workspaceRole) return NONE;
+    const canEdit = workspaceRole === 'editor';
     return {
       ...NONE,
       effectiveRole: 'token',
       canView: true,
-      canEdit: true,
-      canDelete: true,
+      canEdit,
+      canDelete: canEdit && actor.permissions?.delete === true,
     };
   }
 
-  switch (actor.role) {
-    case 'superadmin':
-      return {
-        effectiveRole: 'superadmin',
-        shareRole,
-        canView: true,
-        canEdit: true,
-        canDelete: true,
-        canShare: true,
-        canManageShares: true,
-        grantableRoles: [...SHARE_ROLES],
-      };
-    case 'member':
-      return {
-        effectiveRole: shareRole && shareRole !== 'lector' ? shareRole : 'miembro',
-        shareRole,
-        canView: true,
-        canEdit: true,
-        canDelete: true,
-        ...shareCaps(shareRole),
-      };
-    case SHARED_GLOBAL_ROLE:
-      if (!shareRole) return NONE;
-      return {
-        effectiveRole: shareRole,
-        shareRole,
-        canView: true,
-        canEdit: shareRole === 'propietario',
-        // Un invitado nunca borra el dashboard (afecta a todos los demás accesos).
-        canDelete: false,
-        ...shareCaps(shareRole),
-      };
-    default:
-      return NONE;
+  if (actor.role === 'superadmin') {
+    return {
+      effectiveRole: 'superadmin',
+      shareRole,
+      canView: true,
+      canEdit: true,
+      canDelete: true,
+      canShare: true,
+      canManageShares: true,
+      grantableRoles: [...SHARE_ROLES],
+    };
   }
-}
 
-/** true si el rol global ve todos los dashboards sin necesidad de share (comportamiento previo a #54). */
-export function seesAllDashboards(actor: Pick<Actor, 'role' | 'isApiToken'>): boolean {
-  return actor.isApiToken || ['superadmin', 'member', 'api_token'].includes(actor.role);
-}
+  if (actor.role !== 'member' && actor.role !== SHARED_GLOBAL_ROLE) return NONE;
+  // Un invitado global nunca hereda permisos del workspace.
+  const role = actor.role === 'member' ? workspaceRole : null;
+  if (!role && !shareRole) return NONE;
 
-/** Puede crear dashboards y carpetas nuevos (los invitados no). */
-export function canCreateDashboards(actor: Pick<Actor, 'role' | 'isApiToken'>): boolean {
-  return seesAllDashboards(actor);
+  const manages = role === 'owner' || role === 'admin';
+  return {
+    effectiveRole: actor.role === 'member' && role && (!shareRole || shareRole === 'lector') ? 'miembro' : shareRole!,
+    shareRole,
+    canView: true,
+    canEdit: manages || role === 'editor' || shareRole === 'propietario',
+    // Borrar afecta a todos los accesos: solo quien administra el workspace.
+    canDelete: manages,
+    ...(manages ? shareCaps('propietario') : shareCaps(shareRole)),
+  };
 }
 
 export type ShareCheck = { ok: true } | { ok: false; status: number; error: string; message: string };

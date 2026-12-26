@@ -2,6 +2,15 @@
 
 ---
 
+## [2026-12-24] Acceso a dashboards según el workspace (snadales/fluxtable#120)
+
+- Los dashboards, sus tarjetas y carpetas se rigen por el rol en el workspace: owner y admin administran, editor crea y edita (sin borrar ni compartir), viewer solo lee. El share del dashboard se suma, sin permitir borrar.
+- Sin pertenencia ni share, el dashboard no aparece y responde 404.
+- Los tokens operan solo en su workspace: lectura no escribe y borrar exige permiso explícito.
+- Quien no puede definir consultas ejecuta solo las guardadas. Sin migraciones.
+
+---
+
 ## [2026-12-24] Botones, selectores y calificación con nombre (snadales/fluxtable#92)
 
 - La calificación es un solo control por celda: anuncia «Calificación de …, 3 de 5» y se cambia con flechas, Inicio y Fin, además de tocar una estrella.

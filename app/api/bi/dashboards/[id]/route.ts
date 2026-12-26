@@ -3,7 +3,8 @@ import { requireAuth } from '@/lib/auth/auth-guard';
 import { db } from '@/db';
 import { biDashboards, biDashboardTabs, biCards, biThresholds } from '@/db/schema';
 import { eq, asc, inArray } from 'drizzle-orm';
-import { actorOf, authorizeDashboard, publicationAccess } from '@/lib/auth/dashboard-access';
+import { actorOf, authorizeDashboard, findFolder, foreignContainer, publicationAccess } from '@/lib/auth/dashboard-access';
+import { hasRole } from '@/lib/auth/database-access';
 
 export async function GET(
   req: NextRequest,
@@ -18,7 +19,7 @@ export async function GET(
     // Buscar por ID o por Código (ej. D001). Sin acceso responde 404 (#54).
     const access = await authorizeDashboard(actorOf(auth.user), id, 'view');
     if (!access.ok) return access.response;
-    const { dashboard, caps } = access;
+    const { dashboard, caps, workspaceRole } = access;
 
     const tabs = await db.query.biDashboardTabs.findMany({
       where: eq(biDashboardTabs.dashboardId, dashboard.id),
@@ -46,7 +47,7 @@ export async function GET(
         tabs,
         cards: cardsWithThresholds,
         // Capacidades del usuario actual sobre este dashboard: la UI oculta controles según esto.
-        access: { ...caps, canPublish: await publicationAccess(actorOf(auth.user), dashboard.workspaceId) === 200 },
+        access: { ...caps, canAddCards: caps.canEdit && !!workspaceRole && hasRole(workspaceRole, 'editor'), canPublish: await publicationAccess(actorOf(auth.user), dashboard.workspaceId) === 200 },
       },
     });
   } catch (err: any) {
@@ -70,6 +71,10 @@ export async function PATCH(
     const access = await authorizeDashboard(actor, id, 'edit');
     if (!access.ok) return access.response;
     const body = await req.json();
+    if (actor.role !== 'shared' && body.folderId && body.folderId !== access.dashboard.folderId) {
+      const folder = await findFolder(actor, body.folderId);
+      if (!folder || folder.workspaceId !== access.dashboard.workspaceId) return foreignContainer();
+    }
 
     const [updated] = await db
       .update(biDashboards)

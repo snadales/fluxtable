@@ -4,8 +4,10 @@ import { db } from '@/db';
 import { biCards, biDashboardTabs } from '@/db/schema';
 import { eq } from 'drizzle-orm';
 import { actorOf, authorizeCard, forbidden } from '@/lib/auth/dashboard-access';
+import { hasRole } from '@/lib/auth/database-access';
+import { denyCardQuery } from '@/lib/auth/relation-access';
 
-/** Campos que un invitado propietario puede cambiar: presentación, no la consulta ni el origen. */
+/** Campos que quien no es editor del workspace puede cambiar: presentación, no la consulta ni el origen. */
 const SHARED_EDITABLE = ['name', 'description', 'visualConfigJson', 'gridPosJson', 'tabId', 'order'] as const;
 
 export async function PATCH(
@@ -22,13 +24,22 @@ export async function PATCH(
     if (!access.ok) return access.response;
     const body = await req.json();
 
-    if (actor.role === 'shared') {
+    if (!access.workspaceRole || !hasRole(access.workspaceRole, 'editor')) {
       const blocked = Object.keys(body ?? {}).filter(
         (k) => body[k] !== undefined && !(SHARED_EDITABLE as readonly string[]).includes(k)
       );
       if (blocked.length > 0) {
-        return forbidden(`Un invitado no puede cambiar: ${blocked.join(', ')}`);
+        return forbidden(`Tu acceso no permite cambiar: ${blocked.join(', ')}`);
       }
+    }
+
+    if (body.queryConfigJson !== undefined || body.sourceType !== undefined) {
+      const denied = await denyCardQuery(
+        auth.user,
+        body.sourceType ?? access.card.sourceType,
+        body.queryConfigJson ?? access.card.queryConfigJson
+      );
+      if (denied) return denied;
     }
 
     // La pestaña destino debe ser del mismo dashboard.

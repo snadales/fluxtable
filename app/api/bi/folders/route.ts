@@ -1,10 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAuth } from '@/lib/auth/auth-guard';
 import { db } from '@/db';
-import { biFolders, workspaces } from '@/db/schema';
+import { biFolders, bases } from '@/db/schema';
 import { eq, asc, and, isNull, inArray } from 'drizzle-orm';
-import { actorOf, dashboardsByIds, forbidden, visibleDashboardIds } from '@/lib/auth/dashboard-access';
-import { canCreateDashboards } from '@/lib/auth/dashboard-permissions';
+import {
+  actorOf, creationWorkspace, dashboardsByIds, findFolder, forbidden, foreignContainer, visibleDashboardIds, workspaceIdsFor,
+} from '@/lib/auth/dashboard-access';
+import { isUuid } from '@/lib/auth/database-access';
 
 /** Carpetas que contienen dashboards visibles, más sus ancestros (para armar el árbol). */
 async function visibleFolderIds(dashboardIds: string[]): Promise<string[]> {
@@ -33,9 +35,16 @@ export async function GET(req: NextRequest) {
     let conditions: any[] = [];
 
     // #54: un invitado solo ve las carpetas de sus dashboards compartidos.
-    const visible = await visibleDashboardIds(actorOf(auth.user));
+    const actor = actorOf(auth.user);
+    const visible = await visibleDashboardIds(actor);
     if (visible) {
       const folderIds = await visibleFolderIds(visible);
+      // Además, todas las carpetas (aunque estén vacías) de los workspaces propios.
+      const member = actor.role === 'shared' ? [] : await workspaceIdsFor(actor, 'viewer');
+      if (member.length > 0) {
+        const own = await db.select({ id: biFolders.id }).from(biFolders).where(inArray(biFolders.workspaceId, member));
+        folderIds.push(...own.map((f) => f.id));
+      }
       if (folderIds.length === 0) return NextResponse.json({ folders: [] });
       conditions.push(inArray(biFolders.id, folderIds));
     }
@@ -68,23 +77,22 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   const auth = await requireAuth(req);
   if (!auth.authenticated) return auth.response;
-  if (!canCreateDashboards(actorOf(auth.user))) {
-    return forbidden('Los invitados no pueden crear carpetas');
-  }
 
   try {
     const body = await req.json();
-    let workspaceId = body.workspaceId;
-
-    if (!workspaceId) {
-      const ws = await db.query.workspaces.findFirst();
-      if (!ws) {
-        return NextResponse.json(
-          { error: 'NO_WORKSPACE', message: 'No hay workspace configurado' },
-          { status: 400 }
-        );
-      }
-      workspaceId = ws.id;
+    const actor = actorOf(auth.user);
+    if (actor.role === 'shared') return forbidden('Los invitados no pueden crear carpetas');
+    const parent = body.parentId ? await findFolder(actor, body.parentId) : null;
+    if (body.parentId && !parent) return foreignContainer();
+    const target = await creationWorkspace(actor, body.workspaceId, parent?.workspaceId);
+    if (!target.ok) return target.response;
+    const { workspaceId } = target;
+    if (parent && parent.workspaceId !== workspaceId) return foreignContainer();
+    if (body.baseId) {
+      const base = isUuid(body.baseId)
+        ? await db.query.bases.findFirst({ where: eq(bases.id, body.baseId) })
+        : undefined;
+      if (base?.workspaceId !== workspaceId) return foreignContainer();
     }
 
     const [created] = await db

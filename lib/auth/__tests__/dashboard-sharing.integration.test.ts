@@ -45,6 +45,7 @@ const U = {
   extrano: { email: 'extrano@ejemplo.cl', role: 'shared' },
 } as const;
 const ids: Record<string, string> = {};
+let wsId: string;
 let d3: { id: string; code: string };
 let d4: { id: string; code: string };
 let cardD3: string;
@@ -53,7 +54,8 @@ let cardD4: string;
 function as(key: keyof typeof U | 'token') {
   state.user =
     key === 'token'
-      ? { id: 'tok_1', email: 'token:ci', role: 'api_token', name: 'ci', isApiToken: true }
+      ? { id: 'tok_1', email: 'token:ci', role: 'api_token', name: 'ci', isApiToken: true,
+          workspaceId: wsId, permissions: { mode: 'read_write', tables: 'all' } }
       : { id: ids[key], email: U[key].email, role: U[key].role, name: key, isApiToken: false };
 }
 
@@ -72,6 +74,8 @@ beforeAll(async () => {
     ids[k] = row.id;
   }
   const [ws] = await db.insert(schema.workspaces).values({ name: 'WS', slug: 'ws' }).returning();
+  wsId = ws.id;
+  await db.insert(schema.workspaceMembers).values({ workspaceId: ws.id, userId: ids.agente, role: 'editor' });
   const [f1] = await db.insert(schema.biFolders).values({ workspaceId: ws.id, name: 'Raíz' }).returning();
   const [f2] = await db.insert(schema.biFolders).values({ workspaceId: ws.id, name: 'Ventas', parentId: f1.id }).returning();
   await db.insert(schema.biFolders).values({ workspaceId: ws.id, name: 'Privada' });
@@ -104,7 +108,7 @@ describe('seed D003', () => {
 });
 
 describe('listado y detalle', () => {
-  it('superadmin, member y token ven todos los dashboards (sin cambios)', async () => {
+  it('superadmin, editor del workspace y su token ven sus dashboards', async () => {
     for (const who of ['seba', 'agente', 'token'] as const) {
       as(who);
       const json = await (await dashboardsRoute.GET(req('/api/bi/dashboards'))).json();
@@ -158,7 +162,7 @@ describe('escritura', () => {
     expect((await cardRoute.PATCH(req(`/api/bi/cards/${cardD4}`, 'PATCH', { name: 'x' }), p(cardD4))).status).toBe(404);
   });
 
-  it('member sigue editando y creando como hoy', async () => {
+  it('un editor del workspace edita y crea', async () => {
     as('agente');
     expect((await dashboardRoute.PATCH(req(`/api/bi/dashboards/${d4.id}`, 'PATCH', { name: 'Privado 2' }), p(d4.id))).status).toBe(200);
     expect((await cardsRoute.POST(req('/api/bi/cards', 'POST', { dashboardId: d4.id, name: 'n', chartType: 'kpi' }))).status).toBe(201);
@@ -220,7 +224,7 @@ describe('accesos (shares)', () => {
     expect((await sharesRoute.GET(req('/api/bi/dashboards/D004/shares'), p('D004'))).status).toBe(404);
   });
 
-  it('member sin share no administra accesos', async () => {
+  it('un editor sin share no administra accesos', async () => {
     as('agente');
     expect((await sharesRoute.GET(req(url), p('D003'))).status).toBe(403);
   });
