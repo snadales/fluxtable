@@ -3,7 +3,7 @@ import { sql } from 'drizzle-orm';
 import { db } from '@/db';
 import { tables } from '@/db/schema';
 import { tableAccess } from './database-access';
-import { localRelation } from '@/lib/bi/analytics/query-policy';
+import { isRelationName, localRelation } from '@/lib/bi/analytics/query-policy';
 import type { AuthContext } from './auth-guard';
 
 /**
@@ -25,14 +25,28 @@ export async function denyRelation(
   return access.authenticated ? null : access.response;
 }
 
-/** La consulta que se guarda en una tarjeta no puede apuntar a una tabla que el autor no puede leer. */
+type StoredQuery = { sourceType?: unknown; queryConfigJson?: unknown };
+
+/**
+ * La consulta que se guarda en una tarjeta no puede apuntar a una tabla que el autor no puede leer.
+ * Un origen SQL solo lo define un superadmin (#191); quien edita la tarjeta puede reenviarlo igual.
+ */
 export async function denyCardQuery(
   user: NonNullable<AuthContext['user']>,
   sourceType: unknown,
-  queryConfig: unknown
+  queryConfig: unknown,
+  current?: StoredQuery
 ): Promise<NextResponse | null> {
   const table = (queryConfig as { tableOrView?: unknown } | null)?.tableOrView;
-  if ((sourceType ?? 'local_baserow') !== 'local_baserow' || typeof table !== 'string') return null;
+  const source = sourceType || 'local_baserow';
+  if (table !== undefined && table !== null && table !== '' && !isRelationName(table)) {
+    const unchanged = current !== undefined && (current.sourceType || 'local_baserow') === source
+      && (current.queryConfigJson as { tableOrView?: unknown } | null)?.tableOrView === table;
+    const isSuperadmin = !user.isApiToken && user.role === 'superadmin';
+    return unchanged || isSuperadmin ? null : NextResponse.json(
+      { error: 'FORBIDDEN', message: 'Solo un superadmin puede definir el origen SQL de una tarjeta' }, { status: 403 });
+  }
+  if (source !== 'local_baserow' || typeof table !== 'string') return null;
   const relation = localRelation(table);
   return relation ? denyRelation(user, relation) : null;
 }

@@ -37,7 +37,7 @@ Los roles globales (`users.role`), de workspace (`workspace_members.role`) y de 
 | `v1/audit-logs`, `v1/trash` | Datos globales y restauraciones ajenas; filtrar y autorizar por workspace. |
 | `v1/attachments/[id]`, `v1/attachments/upload` | Lectura/subida ajena, enumeración y XSS; validar pertenencia, MIME real, descarga salvo raster, `private, no-store`. |
 | `comments`, `comments/[id]` | Suplantación del autor y edición/borrado ajenos; derivar identidad de la sesión y comprobar autoría/rol. |
-| `bi/query`, `admin/bi/sync-views`, `bi/alerts/evaluate` | Consultas arbitrarias y administración expuesta; verificar rol y origen de la configuración. |
+| `bi/query`, `admin/bi/sync-views`, `bi/alerts/evaluate` | Consultas arbitrarias y administración expuesta; verificar rol y origen de la configuración. Una subconsulta solo se ejecuta si está guardada en la tarjeta, cumple la lista de lo permitido y lee vistas del workspace del dashboard; guardarla exige superadmin (#191). |
 | `v1/calendar/ical` | Feed fuera del perímetro; prever enlaces revocables `kind=ical`. |
 
 ## Amenazas y controles de las fases 2–6

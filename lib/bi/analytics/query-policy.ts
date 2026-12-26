@@ -4,7 +4,8 @@ import * as schema from '@/db/schema';
 
 // La API estructurada acepta identificadores, nunca expresiones SQL. Las columnas van
 // entre comillas dobles en el generador y los valores de filtros viajan como parámetros.
-const column = z.string().min(1).regex(/^[^"\\\x00$]+$/);
+// `$` es válido en un nombre («Venta ($ CLP)»); `$1` no, porque se confundiría con un parámetro.
+const column = z.string().min(1).regex(/^(?!.*\$\d)[^"\\\x00]+$/s);
 const relation = z.string().regex(/^(?:"[a-z_][a-z0-9_]*"|[a-z_][a-z0-9_]*)(?:\.(?:"[a-z_][a-z0-9_]*"|[a-z_][a-z0-9_]*))?$/i);
 const projection = z.object({ field: column.optional(), alias: column.optional() });
 const structure = z.object({
@@ -23,6 +24,16 @@ const internal = new Set([...Object.values(schema).map(t => getTableName(t)), 'w
 
 export function validQueryStructure(value: unknown) {
   return structure.safeParse(value).success;
+}
+
+/** ¿Es el nombre de una tabla o vista, y no una expresión SQL? */
+export function isRelationName(value: unknown): boolean {
+  return relation.safeParse(value).success;
+}
+
+/** Igual que `validQueryStructure`, para una consulta cuyo origen es una subconsulta ya comprobada. */
+export function validSubqueryStructure(value: unknown) {
+  return structure.omit({ tableOrView: true }).safeParse(value).success;
 }
 
 export function localRelation(value: string) {

@@ -37,7 +37,8 @@ export async function PATCH(
       const denied = await denyCardQuery(
         auth.user,
         body.sourceType ?? access.card.sourceType,
-        body.queryConfigJson ?? access.card.queryConfigJson
+        body.queryConfigJson ?? access.card.queryConfigJson,
+        access.card
       );
       if (denied) return denied;
     }

@@ -2,6 +2,15 @@
 
 ---
 
+## [2026-12-26] Tarjetas con subconsulta vuelven a cargar (snadales/fluxtable#191)
+
+- Las tarjetas cuyo origen guardado es una subconsulta cargan de nuevo, también con el rango de fechas global y los filtros cruzados.
+- El SQL se toma siempre de la tarjeta guardada, nunca del navegador, y solo puede leer vistas de reportes del workspace del dashboard, en solo lectura y con límite de tiempo.
+- Definir o cambiar el origen SQL de una tarjeta queda reservado al superadmin; un editor puede modificar el resto.
+- Se admite `$` en los nombres de columnas. Enlaces públicos sin cambios. Sin migraciones.
+
+---
+
 ## [2026-12-24] Acceso a dashboards según el workspace (snadales/fluxtable#120)
 
 - Los dashboards, sus tarjetas y carpetas se rigen por el rol en el workspace: owner y admin administran, editor crea y edita (sin borrar ni compartir), viewer solo lee. El share del dashboard se suma, sin permitir borrar.

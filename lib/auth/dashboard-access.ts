@@ -173,7 +173,7 @@ export async function authorizeCard(actor: Actor, cardId: string, need: 'view' |
         response: NextResponse.json({ error: 'NOT_FOUND', message: 'Tarjeta no encontrada' }, { status: 404 }),
       };
     }
-    return { ok: true as const, card, workspaceRole: 'owner' as WorkspaceRole | null };
+    return { ok: true as const, card, workspaceId: undefined, workspaceRole: 'owner' as WorkspaceRole | null };
   }
   const auth = await authorizeDashboard(actor, card.dashboardId, need);
   if (!auth.ok) {
@@ -185,7 +185,7 @@ export async function authorizeCard(actor: Actor, cardId: string, need: 'view' |
     }
     return auth;
   }
-  return { ok: true as const, card, caps: auth.caps, workspaceRole: auth.workspaceRole };
+  return { ok: true as const, card, workspaceId: auth.dashboard.workspaceId as string | undefined, caps: auth.caps, workspaceRole: auth.workspaceRole };
 }
 
 export async function countOwners(dashboardId: string): Promise<number> {
