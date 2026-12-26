@@ -31,3 +31,14 @@ services:
 #       PGPASSWORD: ${ODOO_DB_PASSWORD:?falta en .env}
 #     volumes:
 #       - ./certs/odoo-pg.crt:/app/certs/odoo-pg.crt:ro
+
+# Ejemplo: Pimcore (MariaDB) en srv-erp por TLS verificado (snadales/YarkenSystem#1608). Sustituye al relevo
+# pimcore-db-1 y a la red externa pimcore_pim: no se une a ninguna red de otro stack.
+# El certificado (público) es ~/docker/pim/config/tls/server.crt de srv-erp (CN pim.lan).
+# services:
+#   app:
+#     environment:
+#       PIMCORE_DB_HOST: pim.lan
+#       PIMCORE_DB_SSL_CA: /app/certs/pim-mariadb.crt
+#     volumes:
+#       - ./certs/pim-mariadb.crt:/app/certs/pim-mariadb.crt:ro
