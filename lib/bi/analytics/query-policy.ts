@@ -36,6 +36,16 @@ export function validSubqueryStructure(value: unknown) {
   return structure.omit({ tableOrView: true }).safeParse(value).success;
 }
 
+/**
+ * Forma exigida para guardar la consulta de una tarjeta (#191): un objeto JSON con los campos del tipo
+ * correcto. Sin origen (`{}`) es válida: tarjetas de texto o con datos fijos.
+ */
+const cardQuery = structure.extend({ tableOrView: z.string().nullish() });
+
+export function validCardQuery(value: unknown): value is { tableOrView?: string | null } {
+  return typeof value === 'object' && value !== null && !Array.isArray(value) && cardQuery.safeParse(value).success;
+}
+
 export function localRelation(value: string) {
   const parts = value.toLowerCase().replaceAll('"', '').split('.');
   const name = parts.pop()!;

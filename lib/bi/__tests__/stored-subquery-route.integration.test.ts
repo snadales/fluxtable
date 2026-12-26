@@ -11,13 +11,18 @@ vi.mock('@/db', async () => {
   state.testDb = await createTestDb();
   return { db: state.testDb.db, schema };
 });
-vi.mock('@/lib/auth/auth-guard', () => ({ requireAuth: async () => ({ authenticated: true, user: state.user }) }));
+vi.mock('@/lib/auth/auth-guard', () => {
+  const requireAuth = async () => ({ authenticated: true, user: state.user });
+  return { requireAuth, requireSuperadmin: requireAuth };
+});
 
 import * as schema from '@/db/schema';
 import { db } from '@/db';
 import { POST as query } from '@/app/api/bi/query/route';
 import { POST as createCard } from '@/app/api/bi/cards/route';
 import { PATCH as patchCard } from '@/app/api/bi/cards/[id]/route';
+import { POST as evaluateAlerts } from '@/app/api/bi/alerts/evaluate/route';
+import { MAX_ROWS } from '@/lib/bi/analytics/stored-subquery-runner';
 import { BiViewsGenerator } from '@/lib/bi/generators/views-generator';
 
 const people: Record<string, any> = {};
@@ -209,5 +214,147 @@ describe('guardar SQL en una tarjeta', () => {
   it('superadmin puede crearla', async () => {
     as('superadmin');
     expect((await createCard(json('POST', body()))).status).toBeLessThan(300);
+  });
+});
+
+describe('la forma de la consulta se exige al guardar', () => {
+  const create = (queryConfigJson: unknown, extra: object = {}) => createCard(json('POST', {
+    dashboardId: dashboard, name: 'F', chartType: 'table', sourceType: 'local_baserow', queryConfigJson, ...extra }));
+  const shapes = (): [string, unknown][] => [
+    ['texto JSON', JSON.stringify(config)], ['texto JSON de tabla simple', JSON.stringify({ ...config, tableOrView: own })],
+    ['texto JSON hacia otro workspace', JSON.stringify({ ...config, tableOrView: foreign })],
+    ['doble texto', JSON.stringify(JSON.stringify(config))], ['texto', 'x'], ['texto vacío', ''], ['lista', [config]], ['número', 1], ['booleano', false],
+    ['origen lista', { ...config, tableOrView: [own] }], ['origen objeto', { ...config, tableOrView: { a: own } }], ['origen número', { ...config, tableOrView: 0 }],
+    ['columna con comillas', { ...config, tableOrView: own, dimensions: [{ field: 'a" b' }] }], ['métricas en texto', { ...config, tableOrView: own, metrics: 'x' }],
+  ];
+
+  it.each(['superadmin', 'editor', 'token'])('%s: POST y PATCH responden 400 y no guardan nada', async (who) => {
+    const id = await newCard({ ...config, tableOrView: own });
+    as(who);
+    const before = await db.$count(schema.biCards);
+    for (const [name, value] of shapes()) {
+      expect((await create(value)).status, `POST ${name}`).toBe(400);
+      expect((await patch(id, { queryConfigJson: value })).status, `PATCH ${name}`).toBe(400);
+    }
+    expect((await patch(id, { queryConfigJson: null })).status).toBe(400);
+    expect((await patch(id, { sourceType: 'otra' })).status).toBe(400);
+    expect((await create({ ...config, tableOrView: own }, { sourceType: ['local_baserow'] })).status).toBe(400);
+    expect(await db.$count(schema.biCards)).toBe(before);
+    const [row] = await db.select().from(schema.biCards).where(eq(schema.biCards.id, id));
+    expect(row.queryConfigJson).toEqual({ ...config, tableOrView: own });
+  });
+
+  it.each(['editor', 'token'])('%s guarda una consulta de su workspace, o ninguna', async (who) => {
+    as(who);
+    for (const value of [{ ...config, tableOrView: own }, {}, undefined]) {
+      const res = await create(value);
+      expect(res.status).toBeLessThan(300);
+      const { card: created } = await res.json();
+      expect((await patch(created.id, { queryConfigJson: { ...config, tableOrView: own, limit: 5 } })).status).toBe(200);
+    }
+  });
+
+  it.each(['superadmin', 'editor', 'token'])('%s no guarda datos de fuera del workspace del dashboard', async (who) => {
+    const id = await newCard({ ...config, tableOrView: own });
+    as(who);
+    const sources = [foreign, 'public.users', 'users', 'pg_catalog.pg_roles', 'ventas', `(SELECT f.canal, f.monto FROM ${foreign} f) AS s`];
+    for (const tableOrView of sources) {
+      expect([403, 404], tableOrView).toContain((await create({ ...config, tableOrView })).status);
+      expect([403, 404], tableOrView).toContain((await patch(id, { queryConfigJson: { ...config, tableOrView } })).status);
+    }
+  });
+
+  it('ni un superadmin guarda una subconsulta fuera de lo permitido', async () => {
+    as('superadmin');
+    const endless = `(WITH RECURSIVE t AS (SELECT 1 AS n UNION ALL SELECT n + 1 FROM t) SELECT t.n AS canal, 1 AS monto FROM t, ${own} v) AS s`;
+    for (const tableOrView of [endless, '(SELECT u.email AS canal, 1 AS monto FROM public.users u) AS s']) {
+      expect((await create({ ...config, tableOrView })).status).toBe(400);
+    }
+  });
+});
+
+describe('lo ya guardado se comprueba otra vez al ejecutar', () => {
+  const everyone = ['editor', 'viewer', 'lector', 'token', 'tokenLectura'];
+
+  it.each(everyone)('%s: una configuración guardada como texto no se ejecuta', async (who) => {
+    for (const tableOrView of [source, own, foreign]) {
+      const id = await newCard({});
+      await db.execute(sql`UPDATE bi_cards SET query_config_json = to_jsonb(${JSON.stringify({ ...config, tableOrView })}::text) WHERE id = ${id}`);
+      as(who);
+      for (const queryConfig of [undefined, {}, { ...config, tableOrView }]) {
+        const { status, body } = await run({ cardId: id, queryConfig });
+        expect(status).toBe(400);
+        expect(body.data).toBeUndefined();
+      }
+    }
+  });
+
+  it.each(everyone)('%s: una tarjeta de tabla simple hacia otro workspace no devuelve datos', async (who) => {
+    const stored = { ...config, tableOrView: foreign };
+    const id = await newCard(stored);
+    as(who);
+    const { status, body } = await run({ cardId: id, queryConfig: stored });
+    expect([403, 404]).toContain(status);
+    expect(body.data).toBeUndefined();
+    expect(JSON.stringify(body)).not.toContain('999');
+  });
+
+  it.each(['viewer', 'lector'])('%s: la tabla simple del workspace carga', async (who) => {
+    const id = await newCard({ ...config, tableOrView: own });
+    as(who);
+    const { status, body } = await run({ cardId: id });
+    expect(status).toBe(200);
+    expect(totals(body)).toEqual([['ml', 150], ['web', 30]]);
+  });
+
+  it('las alertas no evalúan una tarjeta hacia otro workspace', async () => {
+    const rows = await Promise.all([own, foreign].map(async (tableOrView) => {
+      const id = await newCard({ tableOrView, metrics: [{ field: 'monto', aggregation: 'sum', alias: 'v' }] });
+      await db.insert(schema.biThresholds).values({ cardId: id, metricKey: 'v', warningValue: '1', criticalValue: '2' });
+      const [alert] = await db.insert(schema.biAlerts).values({ cardId: id, webhookUrl: 'http://127.0.0.1:9/no' }).returning();
+      return alert;
+    }));
+    const calls = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('{}'));
+    as('superadmin');
+    const res = await evaluateAlerts(json('POST', {}));
+    expect(res.status).toBe(200);
+    const text = JSON.stringify(await res.json()) + JSON.stringify(calls.mock.calls);
+    calls.mockRestore();
+    expect(text).toContain(rows[0].id);
+    expect(text).not.toContain('999');
+  });
+});
+
+describe('subconsultas permitidas', () => {
+  it.each(['superadmin', 'editor', 'viewer', 'lector'])('%s: replace() y literales con palabras reservadas', async (who) => {
+    const stored = { ...config, tableOrView: `(SELECT replace(v.canal, 'm', 'x') AS canal, v.monto, 'update' AS estado FROM ${own} v WHERE v.canal <> 'drop create') AS s` };
+    const id = await newCard(stored);
+    as(who);
+    const { status, body } = await run({ cardId: id, queryConfig: stored });
+    expect(status, JSON.stringify(body)).toBe(200);
+    expect(totals(body)).toEqual([['web', 30], ['xl', 150]]);
+  });
+  it('el bloqueo de palabras reservadas sigue para SQL libre', async () => {
+    as('superadmin');
+    expect((await run({ rawSql: 'DELETE FROM users' })).status).toBe(403);
+  });
+  it('recorta y avisa sobre el tope de filas', async () => {
+    const digits = (alias: string) => `(VALUES ${Array.from({ length: 25 }, (_, i) => `(${i})`).join(', ')}) AS ${alias}(n)`;
+    const tableOrView = `(SELECT v.canal, a.n * 625 + b.n * 25 + c.n AS monto FROM ${own} v
+      CROSS JOIN ${digits('a')} CROSS JOIN ${digits('b')} CROSS JOIN ${digits('c')} WHERE v.canal = 'web') AS s`;
+    const rows = async (extra: object) => {
+      const stored = { tableOrView, metrics: [], dimensions: [{ field: 'monto' }], ...extra };
+      const id = await newCard(stored);
+      as('viewer');
+      return (await run({ cardId: id, queryConfig: stored })).body;
+    };
+    for (const extra of [{}, { limit: 100_000_000 }]) {
+      const body = await rows(extra);
+      expect(body.data, JSON.stringify(body).slice(0, 200)).toHaveLength(MAX_ROWS);
+      expect(body.meta.truncated).toBe(true);
+    }
+    const small = await rows({ limit: 7 });
+    expect(small.data).toHaveLength(7);
+    expect(small.meta.truncated).toBeUndefined();
   });
 });

@@ -73,7 +73,8 @@ const req = (url: string, method = 'GET', body?: unknown) => new NextRequest(`ht
   body: body === undefined ? undefined : JSON.stringify(body),
 });
 const p = (id: string) => ({ params: Promise.resolve({ id }) });
-const qc = { tableOrView: 'ventas', metrics: [{ field: 'monto', aggregation: 'sum', alias: 'total' }] };
+const general = { tableOrView: 'ventas', metrics: [{ field: 'monto', aggregation: 'sum', alias: 'total' }] };
+let qc: typeof general;
 
 let n = 0;
 async function newDashboard(shared = true) {
@@ -102,7 +103,12 @@ beforeAll(async () => {
   const [base] = await db.insert(schema.bases).values({ workspaceId: other, name: 'Base ajena' }).returning();
   const [table] = await db.insert(schema.tables).values({ baseId: base.id, name: 'x' }).returning();
   foreignView = `bi_views.tbl_x_${table.id.slice(0, 8)}`;
-  await state.testDb.client.exec('CREATE TABLE ventas (monto int); INSERT INTO ventas VALUES (10);');
+  const [ownBase] = await db.insert(schema.bases).values({ workspaceId: ws, name: 'Base' }).returning();
+  const [ownTable] = await db.insert(schema.tables).values({ baseId: ownBase.id, name: 'ventas' }).returning();
+  const view = `bi_views.tbl_ventas_${ownTable.id.slice(0, 8)}`;
+  qc = { ...general, tableOrView: view };
+  await state.testDb.client.exec(`CREATE TABLE ventas (monto int); INSERT INTO ventas VALUES (10);
+    CREATE SCHEMA IF NOT EXISTS bi_views; CREATE VIEW ${view} AS SELECT * FROM ventas;`);
 });
 
 // quién, ver, editar, borrar, compartir
@@ -135,8 +141,8 @@ describe.each(MATRIX)('%s', (who, view, edit, del, share) => {
     expect(detail.status).toBe(status(view));
     if (view) expect((await detail.json()).dashboard.access).toMatchObject({ canEdit: edit, canDelete: del, canShare: share });
     const query = await queryRoute.POST(req('/api/bi/query', 'POST', { cardId: c, useCache: false, queryConfig: qc }));
-    // Un token restringido no alcanza tablas físicas fuera de su lista más allá de la tarjeta guardada.
-    expect(query.status).toBe(status(view));
+    // Un token restringido ve la tarjeta, pero no los datos de una tabla fuera de su lista.
+    expect(query.status).toBe(who === 'tokenRestringido' ? 403 : status(view));
   });
 
   it('editar y borrar: dashboard y tarjetas', async () => {
@@ -217,7 +223,7 @@ describe('consultas sin permiso de edición', () => {
 
   it.each(['viewer', 'sinPertenencia', 'tokenRestringido'] as const)('%s no envía consultas libres a tablas generales', async (who) => {
     as(who);
-    expect((await queryRoute.POST(req('/api/bi/query', 'POST', { queryConfig: qc }))).status).toBe(403);
+    expect((await queryRoute.POST(req('/api/bi/query', 'POST', { queryConfig: general }))).status).toBe(403);
   });
 });
 

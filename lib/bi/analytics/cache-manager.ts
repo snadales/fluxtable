@@ -3,6 +3,7 @@ import crypto from 'crypto';
 
 export interface CacheEntry<T = any> {
   data: T[];
+  truncated?: boolean;
   columns: string[];
   durationMs: number;
   cachedAt: number;

@@ -19,7 +19,7 @@ const FUNCTIONS = new Set(`abs avg bool_and bool_or btrim cast ceil ceiling char
   row_number rtrim split_part stddev strpos substr substring sum to_char to_date to_number to_timestamp
   translate trim trunc upper`.split(/\s+/));
 
-const FORBIDDEN_NAMES = new Set(['public', 'information_schema', 'into']);
+const FORBIDDEN_NAMES = new Set(['public', 'information_schema', 'into', 'recursive']);
 
 function tokenize(text: string): Token[] | null {
   const tokens: Token[] = [];

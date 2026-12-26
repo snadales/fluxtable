@@ -7,6 +7,8 @@
 - Las tarjetas cuyo origen guardado es una subconsulta cargan de nuevo, también con el rango de fechas global y los filtros cruzados.
 - El SQL se toma siempre de la tarjeta guardada, nunca del navegador, y solo puede leer vistas de reportes del workspace del dashboard, en solo lectura y con límite de tiempo.
 - Definir o cambiar el origen SQL de una tarjeta queda reservado al superadmin; un editor puede modificar el resto.
+- La configuración de una tarjeta se valida al guardarla y otra vez al ejecutarla; su origen debe ser una vista de reportes del workspace del dashboard, también en las alertas.
+- Una subconsulta devuelve como máximo 10 000 filas; si se recorta, la respuesta incluye `meta.truncated`.
 - Se admite `$` en los nombres de columnas. Enlaces públicos sin cambios. Sin migraciones.
 
 ---

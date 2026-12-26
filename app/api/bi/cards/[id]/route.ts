@@ -36,9 +36,9 @@ export async function PATCH(
     if (body.queryConfigJson !== undefined || body.sourceType !== undefined) {
       const denied = await denyCardQuery(
         auth.user,
-        body.sourceType ?? access.card.sourceType,
-        body.queryConfigJson ?? access.card.queryConfigJson,
-        access.card
+        body.sourceType === undefined ? access.card.sourceType : body.sourceType,
+        body.queryConfigJson === undefined ? access.card.queryConfigJson : body.queryConfigJson,
+        { workspaceId: access.workspaceId, current: access.card }
       );
       if (denied) return denied;
     }

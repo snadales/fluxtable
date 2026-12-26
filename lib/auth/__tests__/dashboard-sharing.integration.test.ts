@@ -87,7 +87,11 @@ beforeAll(async () => {
     INSERT INTO ventas VALUES ('ML', 100), ('ML', 50), ('Paris', 70);
     CREATE TABLE secreta (x int); INSERT INTO secreta VALUES (42);
   `);
-  const qc = { tableOrView: 'ventas', metrics: [{ field: 'monto', aggregation: 'sum', alias: 'total' }] };
+  const [base] = await db.insert(schema.bases).values({ workspaceId: ws.id, name: 'Base' }).returning();
+  const [table] = await db.insert(schema.tables).values({ baseId: base.id, name: 'ventas' }).returning();
+  const view = `bi_views.tbl_ventas_${table.id.slice(0, 8)}`;
+  await state.testDb.client.exec(`CREATE SCHEMA IF NOT EXISTS bi_views; CREATE VIEW ${view} AS SELECT * FROM ventas;`);
+  const qc = { tableOrView: view, metrics: [{ field: 'monto', aggregation: 'sum', alias: 'total' }] };
   [{ id: cardD3 }] = await db.insert(schema.biCards).values({ code: 'K001', dashboardId: d3.id, name: 'Total', chartType: 'kpi', sourceType: 'local_baserow', queryConfigJson: qc }).returning();
   [{ id: cardD4 }] = await db.insert(schema.biCards).values({ code: 'K001', dashboardId: d4.id, name: 'Secreta', chartType: 'kpi', sourceType: 'local_baserow', queryConfigJson: qc }).returning();
 

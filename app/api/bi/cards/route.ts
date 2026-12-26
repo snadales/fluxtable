@@ -32,7 +32,9 @@ export async function POST(req: NextRequest) {
     if (!access.workspaceRole || !hasRole(access.workspaceRole, 'editor')) {
       return forbidden('Solo un editor del workspace puede crear tarjetas');
     }
-    const denied = await denyCardQuery(auth.user, body.sourceType, body.queryConfigJson);
+    const denied = await denyCardQuery(auth.user, body.sourceType, body.queryConfigJson ?? {}, {
+      workspaceId: access.dashboard.workspaceId,
+    });
     if (denied) return denied;
     const dashboardId = access.dashboard.id;
 
@@ -57,7 +59,7 @@ export async function POST(req: NextRequest) {
         description: body.description || '',
         chartType: body.chartType,
         sourceType: body.sourceType || 'local_baserow',
-        queryConfigJson: body.queryConfigJson || {},
+        queryConfigJson: body.queryConfigJson ?? {},
         visualConfigJson: body.visualConfigJson || {},
         gridPosJson: body.gridPosJson || { x: 0, y: 0, w: 6, h: 4 },
         order: body.order || existingCards.length,

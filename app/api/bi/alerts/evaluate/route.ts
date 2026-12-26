@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireSuperadmin } from '@/lib/auth/auth-guard';
 import { db } from '@/db';
-import { biAlerts, biCards, biThresholds } from '@/db/schema';
+import { biAlerts, biCards, biDashboards, biThresholds } from '@/db/schema';
 import { eq } from 'drizzle-orm';
 import { ThresholdChecker, ThresholdRule } from '@/lib/bi/alerts/threshold-checker';
 import { BiQueryBuilder } from '@/lib/bi/analytics/query-builder';
+import { cardRelationInWorkspace } from '@/lib/auth/relation-access';
 import { bindQuery, localRelation, validQueryStructure } from '@/lib/bi/analytics/query-policy';
 
 export async function POST(req: NextRequest) {
@@ -24,8 +25,10 @@ export async function POST(req: NextRequest) {
         where: eq(biCards.id, alert.cardId),
       });
 
-      if (!card || !validQueryStructure(card.queryConfigJson) ||
-          !localRelation(card.queryConfigJson.tableOrView)) continue;
+      if (!card?.dashboardId || !validQueryStructure(card.queryConfigJson)) continue;
+      // El valor sale por webhook: la tarjeta solo puede leer datos de su propio workspace (#191).
+      const dashboard = await db.query.biDashboards.findFirst({ where: eq(biDashboards.id, card.dashboardId) });
+      if (!(await cardRelationInWorkspace(localRelation(card.queryConfigJson.tableOrView), dashboard?.workspaceId))) continue;
 
       const thresholds = await db.query.biThresholds.findMany({
         where: eq(biThresholds.cardId, card.id),
