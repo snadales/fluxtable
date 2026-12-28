@@ -3,7 +3,7 @@ import { db } from '@/db';
 import { tables, bases, fields } from '@/db/schema';
 import { isNull, desc, eq, and, inArray } from 'drizzle-orm';
 
-import { authorizeBase, workspaceScope } from '@/lib/auth/database-access';
+import { authorizeBase, authorizeTableCreation, workspaceScope } from '@/lib/auth/database-access';
 
 export async function GET(request: NextRequest) {
   try {
@@ -62,10 +62,10 @@ export async function POST(request: NextRequest) {
 
     let targetBaseId = customBaseId;
     if (targetBaseId) {
-      const access = await authorizeBase(request, targetBaseId, 'admin');
+      const access = await authorizeTableCreation(request, targetBaseId);
       if (!access.authenticated) return access.response;
     } else {
-      const scope = await workspaceScope(request, 'admin');
+      const scope = await authorizeTableCreation(request);
       if (!scope.authenticated) return scope.response;
       const firstBase = await db.query.bases.findFirst({
         where: and(isNull(bases.deletedAt), inArray(bases.workspaceId, scope.ids)),
