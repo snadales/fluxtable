@@ -55,6 +55,28 @@ async function scopeFor(user: User, minimum: WorkspaceRole, workspaceId?: string
   return { authenticated: true as const, ids: [...roles.keys()], roles, user };
 }
 
+// Permiso explícito y apagado por defecto: un token con `schema: true` puede crear tablas.
+// No eleva su rol: borrar y administrar siguen exigiendo admin, que ningún token alcanza.
+function canCreateTables(user: User) {
+  const { mode, tables: allowed, schema: grant } = user.permissions ?? {};
+  // `tables: 'all'`: un token acotado a una lista no podría usar la tabla que crea.
+  return user.isApiToken && grant === true && mode === 'read_write' && allowed === 'all';
+}
+
+/** Solo para POST de tablas: workspaces donde se puede crear. Las personas necesitan admin, como antes. */
+export async function authorizeTableCreation(req: NextRequest, baseId?: string) {
+  const auth = await requireAuth(req);
+  if (!auth.authenticated) return auth;
+  // scopeFor limita a los tokens a 'viewer' en el ámbito de workspace; el permiso se comprueba aquí.
+  const minimum: WorkspaceRole = canCreateTables(auth.user) ? 'viewer' : 'admin';
+  if (baseId === undefined) return scopeFor(auth.user, minimum);
+  if (!isUuid(baseId)) return missing();
+  const [base] = await db.select({ workspaceId: bases.workspaceId }).from(bases)
+    .where(and(eq(bases.id, baseId), isNull(bases.deletedAt)));
+  if (!base) return missing();
+  return scopeFor(auth.user, minimum, base.workspaceId);
+}
+
 export async function workspaceScope(req: NextRequest, minimum: WorkspaceRole, workspaceId?: string) {
   const auth = await requireAuth(req);
   if (!auth.authenticated) return auth;

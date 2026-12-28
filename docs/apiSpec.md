@@ -18,6 +18,12 @@ Content-Type: application/json
 
 ---
 
+### Permiso `schema` (crear tablas con token)
+
+Apagado por defecto. Con `permissions = { "tables": "all", "mode": "read_write", "schema": true }` el token puede usar `POST /api/database/tables` en una base de su workspace. Los campos se crean con `POST /api/database/fields/table/{tableId}` (ya disponible para `read_write`). No permite borrar tablas ni campos, ni administrar bases, miembros, webhooks, tokens o enlaces públicos.
+
+Se activa en un token existente desde el host de la base: `<lector del secreto> | scripts/token-schema.sh` (`--off` lo quita).
+
 ## 2. Endpoints de Datos (CRUD Dinámico de Registros)
 
 ### 2.1. Listar Registros con Filtros y Paginación
